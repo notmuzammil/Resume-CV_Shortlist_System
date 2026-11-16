@@ -12,7 +12,7 @@ class ParseError(Exception):
 def extract_text(filename: str, data: bytes) -> str:
     ext = os.path.splitext(filename.lower())[1]
     if ext not in SUPPORTED_EXTENSIONS:
-        raise ParseError(f"Unsupported file type '{ext or 'unknown'}'. Please upload PDF or DOCX.")
+        raise ParseError(f"Unsupported file type '{ext or 'unknown'}'. Please upload PDF, DOCX or TXT.")
 
     try:
         if ext == ".pdf":

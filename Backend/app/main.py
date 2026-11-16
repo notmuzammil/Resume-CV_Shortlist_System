@@ -29,6 +29,9 @@ for name in config.SKIPPED_PROVIDERS:
 if not config.llm_configured():
     logger.error("No AI provider is configured: set LLM_PROVIDERS and each provider's settings in Backend/.env")
 
+# While the model works, /api/screen sends {"type":"ping"} this often, so proxies such as the
+# Cloudflare tunnel do not close a connection that has been quiet for too long.
+PING_SECONDS = 20
 LLM_NOT_CONFIGURED = "No AI model is configured. Set LLM_PROVIDERS and the provider settings in Backend/.env and restart the server."
 
 app = FastAPI(title="Resume Shortlisting API")
@@ -69,14 +72,33 @@ async def _choose_model(provider: str, model: str):
     logger.info("Using model %s on %s", chosen_model, chosen_provider.label)
     return chosen_provider, chosen_model
 async def _read_upload(file: UploadFile) -> bytes:
+    too_big = f"File is larger than {config.MAX_FILE_BYTES // (1024 * 1024)} MB."
+    # reject before reading when the size is already known
+    if file.size is not None and file.size > config.MAX_FILE_BYTES:
+        raise ParseError(too_big)
     data = await file.read()
     if len(data) > config.MAX_FILE_BYTES:
-        raise ParseError(f"File is larger than {config.MAX_FILE_BYTES // (1024 * 1024)} MB.")
+        raise ParseError(too_big)
     return data
+
+
+async def _extract(filename: str, data: bytes) -> str:
+    # PDF/DOCX parsing is CPU-bound; a thread keeps one big file from freezing the app for everyone
+    return await asyncio.to_thread(extract_text, filename, data)
+
+
+_semaphores: dict[str, asyncio.Semaphore] = {}
+
+
+def _semaphore(provider) -> asyncio.Semaphore:
+    """One concurrency limit per AI provider, shared by every request, so two users at once cannot overload it."""
+    if provider.id not in _semaphores:
+        _semaphores[provider.id] = asyncio.Semaphore(provider.concurrency)
+    return _semaphores[provider.id]
 async def _read_jd(jd_text: str, jd_file: UploadFile | None) -> str:
     if jd_file is not None and jd_file.filename:
         try:
-            jd = extract_text(jd_file.filename, await _read_upload(jd_file))
+            jd = await _extract(jd_file.filename, await _read_upload(jd_file))
         except ParseError as exc:
             logger.warning("Could not read JD file %s: %s", jd_file.filename, exc)
             raise HTTPException(400, f"Job description: {exc}")
@@ -136,7 +158,7 @@ async def screen(
     for resume_id, file in zip(resume_ids, resumes):
         item = {"id": resume_id,"file_name": file.filename, "text": None, "error": None}
         try:
-            item["text"] = extract_text(file.filename or "", await _read_upload(file))
+            item["text"] = await _extract(file.filename or "", await _read_upload(file))
             logger.info("Read %s: %d chars", file.filename, len(item["text"]))
             if len(item["text"]) > MAX_RESUME_CHARS:
                 logger.warning("%s is %d chars; only the first %d are evaluated", file.filename, len(item["text"]), MAX_RESUME_CHARS)
@@ -145,7 +167,7 @@ async def screen(
             logger.warning("Could not read %s: %s", file.filename, exc)
         items.append(item)
 
-    semaphore = asyncio.Semaphore(chosen_provider.concurrency)
+    semaphore = _semaphore(chosen_provider)
     async def run(item: dict, analysis: dict) -> dict:
         base = {"id": item["id"], "file_name": item["file_name"]}
         if item["error"]:
@@ -171,8 +193,16 @@ async def screen(
         if previous_analysis:
             analysis = previous_analysis
         else:
+            jd_task = asyncio.create_task(analyze_jd(jd, chosen_provider, chosen_model))
             try:
-                analysis = await analyze_jd(jd, chosen_provider, chosen_model)
+                while not jd_task.done():
+                    await asyncio.wait({jd_task}, timeout=PING_SECONDS)
+                    if not jd_task.done():
+                        yield _event("ping")
+                analysis = jd_task.result()
+            except (asyncio.CancelledError, GeneratorExit):
+                jd_task.cancel()
+                raise
             except Exception as exc:
                 logger.exception("JD analysis failed")
                 yield _event("error", message=f"Could not analyse the job description: {exc}")
@@ -183,9 +213,14 @@ async def screen(
         tasks = [asyncio.create_task(run(item, analysis)) for item in items]
         results = []
         try:
-            for next_done in asyncio.as_completed(tasks):
-                results.append(await next_done)
-                yield _event("result", data=results[-1])
+            pending = set(tasks)
+            while pending:
+                done, pending = await asyncio.wait(pending, timeout=PING_SECONDS, return_when=asyncio.FIRST_COMPLETED)
+                if not done:
+                    yield _event("ping")
+                for task in done:
+                    results.append(task.result())
+                    yield _event("result", data=results[-1])
             yield _event("done")
             failed = sum(r["status"] != "ok" for r in results)
             logger.info("Screening finished in %.0fs: %d ok, %d failed", time.perf_counter() - start, len(results) - failed, failed)
