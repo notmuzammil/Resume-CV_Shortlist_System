@@ -206,7 +206,24 @@ def _log_analysis(analysis: dict, reviewed: bool = False) -> None:
 def _event(event_type: str, **fields) -> str:
     return json.dumps({"type": event_type, **fields}) + "\n"
 
-FRONTEND_DIST = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "Frontend", "dist"))
+FRONTEND_DIST = os.path.realpath(os.path.join(os.path.dirname(__file__), "..", "..", "Frontend", "dist"))
+
+
+def _dist_file(full_path: str) -> str | None:
+    """The file under Frontend/dist that the URL path names, or None if it is not a file inside dist.
+
+    The path is resolved first (symlinks, ../, absolute paths and other drives), so a request such as
+    /..%2F..%2FBackend%2F.env or /%2Fetc%2Fpasswd can never reach a file outside the build folder.
+    """
+    if not full_path:
+        return None
+    file_path = os.path.realpath(os.path.join(FRONTEND_DIST, full_path))
+    try:
+        inside = os.path.commonpath([file_path, FRONTEND_DIST]) == FRONTEND_DIST
+    except ValueError:  # Windows: a different drive, e.g. /C:/Windows/win.ini
+        return None
+    return file_path if inside and os.path.isfile(file_path) else None
+
 
 if os.path.exists(FRONTEND_DIST):
     # Serve assets folder
@@ -217,9 +234,11 @@ if os.path.exists(FRONTEND_DIST):
     # Catch-all to serve index.html for React SPA routing
     @app.get("/{full_path:path}")
     async def serve_spa(full_path: str):
-        file_path = os.path.join(FRONTEND_DIST, full_path)
-        if full_path and os.path.isfile(file_path):
+        file_path = _dist_file(full_path)
+        if file_path:
             return FileResponse(file_path)
+        if full_path == "api" or full_path.startswith("api/"):
+            raise HTTPException(404, "Not found")
         return FileResponse(os.path.join(FRONTEND_DIST, "index.html"))
 else:
     logger.warning("Frontend build not found at %s. Run 'npm run build' inside Frontend/", FRONTEND_DIST)

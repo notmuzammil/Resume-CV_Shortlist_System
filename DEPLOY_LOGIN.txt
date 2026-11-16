@@ -4,7 +4,10 @@ The whole app (page, assets and API) now asks for a username and password.
 
 1. Unzip over the current Resume_Analyzer folder. Keep the server's existing Backend/.env.
 2. Install the new dependency:   pip install -r Backend/requirements.txt   (adds bcrypt)
-3. Backend/.htpasswd is included with one user: admin (password sent separately).
+3. Backend/.htpasswd must NOT be in a deploy bundle: unzipping it over the server would reset
+   the users. Create it once, on the server, on the first install only:
+     cd Backend
+     python make_htpasswd.py admin
 4. pm2 restart Resume_Analyzer
 
 Managing users (run inside Backend/, no restart needed):
@@ -15,4 +18,7 @@ Managing users (run inside Backend/, no restart needed):
 Notes:
 - If Backend/.htpasswd is missing, every request is refused (fails closed).
 - HTPASSWD_FILE in Backend/.env changes the file location; leaving it out uses .htpasswd.
+- After 10 wrong passwords from one address within 15 minutes, that address gets
+  "429 Too many failed logins" until the 15 minutes pass.
 - Basic Auth sends the password with every request, so serve the app over HTTPS.
+- Running on Google Colab instead: see colab/README.md.

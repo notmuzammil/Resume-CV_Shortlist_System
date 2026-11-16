@@ -2,9 +2,11 @@
 
 Usage:  python make_htpasswd.py <username>            asks for the password
         python make_htpasswd.py <username> --delete   removes the user
+Set HTPASSWD_PASSWORD to give the password without a prompt (used by the Colab setup).
 The running app picks up changes on the next request; no restart needed.
 """
 import getpass
+import os
 import sys
 from pathlib import Path
 
@@ -22,13 +24,17 @@ def main() -> None:
     if "--delete" in sys.argv[2:]:
         print(f"Removed {user}")
     else:
-        password = getpass.getpass(f"Password for {user}: ")
-        if len(password) < 8 or password != getpass.getpass("Again: "):
+        from_env = os.environ.get("HTPASSWD_PASSWORD", "")
+        password = from_env or getpass.getpass(f"Password for {user}: ")
+        if len(password) < 8 or (not from_env and password != getpass.getpass("Again: ")):
             sys.exit("Passwords must match and be at least 8 characters")
         hashed = bcrypt.hashpw(password.encode(), bcrypt.gensalt(rounds=12)).decode()
         lines.append(f"{user}:$2y${hashed[4:]}")
         print(f"Saved {user} to {PATH}")
-    PATH.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    # write a temp file and swap it in, so the running app never reads a half-written file
+    tmp = PATH.with_name(PATH.name + ".tmp")
+    tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    os.replace(tmp, PATH)
 
 
 if __name__ == "__main__":

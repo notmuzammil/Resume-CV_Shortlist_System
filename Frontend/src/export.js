@@ -2,7 +2,7 @@ const COLUMNS = [
   ["Rank", (r, i) => i + 1],
   ["Candidate", (r) => r.candidate_name],
   ["Category", (r) => (r.status === "ok" ? r.category : "Error")],
-  ["Score", (r) => r.score],
+  ["Score (%)", (r) => r.score],
   ["Missing Deal-Breakers", (r) => r.failed_deal_breakers?.join("; ")],
   ["Deal-Breakers To Check", (r) => r.unverified_deal_breakers?.join("; ")],
   ["Missing Must-Haves", (r) => r.failed_must_haves?.join("; ")],
@@ -26,8 +26,11 @@ const COLUMNS = [
 
 function cell(value) {
   if (value === null || value === undefined) return "";
-  const text = String(value);
-  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  let text = String(value);
+  // Text from a resume that starts with = + - @ (or a tab / carriage return) would run as a formula in
+  // Excel (CSV formula injection). A leading ' makes Excel show it as plain text.
+  if (typeof value === "string" && /^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
 export function downloadCsv(results) {

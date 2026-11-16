@@ -4,6 +4,8 @@ import base64
 import binascii
 import hashlib
 import logging
+import time
+from collections import defaultdict, deque
 from pathlib import Path
 
 import bcrypt
@@ -11,6 +13,16 @@ import bcrypt
 logger = logging.getLogger("app.auth")
 
 REALM = "Resume Analyzer"
+
+# After MAX_FAILURES wrong logins from one address within WINDOW seconds, that address gets 429 until
+# the oldest failure is older than WINDOW.
+MAX_FAILURES = 10
+WINDOW = 15 * 60
+# Checked when the user name is unknown, so a wrong name takes as long as a wrong password and the
+# response time does not reveal which user names exist.
+_DUMMY_HASH = bcrypt.hashpw(b"not-a-real-password", bcrypt.gensalt(rounds=12))
+# Only a proxy on this machine (the Cloudflare tunnel, nginx) may say who the real caller is.
+_TRUSTED_PROXIES = {"127.0.0.1", "::1"}
 
 
 class HtpasswdFile:
@@ -49,6 +61,7 @@ class HtpasswdFile:
         user, password = credentials
         stored = self.users().get(user)
         if stored is None:
+            await asyncio.to_thread(bcrypt.checkpw, password.encode(), _DUMMY_HASH)
             return None
         digest = hashlib.sha256(header.encode()).digest()
         if self._verified.get(digest) == stored:
@@ -90,21 +103,77 @@ def _decode(header: str) -> tuple[str, str] | None:
     return (user, password) if sep else None
 
 
+def client_ip(scope) -> str:
+    """The caller's address. Behind a tunnel or proxy on this machine the real address is in a header.
+
+    CF-Connecting-IP (set by Cloudflare, which overwrites any value the caller sends) wins over
+    X-Forwarded-For. The headers are ignored unless the connection itself comes from 127.0.0.1 / ::1,
+    otherwise anyone could pick a fresh address for every guess.
+    """
+    peer = (scope.get("client") or ("?",))[0]
+    if peer in _TRUSTED_PROXIES:
+        headers = dict(scope["headers"])
+        forwarded = headers.get(b"cf-connecting-ip") or headers.get(b"x-forwarded-for", b"").split(b",")[0]
+        forwarded = forwarded.strip().decode("latin-1")
+        if forwarded:
+            return forwarded
+    return peer
+
+
+class FailureLimiter:
+    def __init__(self, max_failures: int = MAX_FAILURES, window: float = WINDOW):
+        self.max_failures = max_failures
+        self.window = window
+        self._failures: dict[str, deque] = defaultdict(deque)
+
+    def _recent(self, ip: str) -> int:
+        failures = self._failures.get(ip)
+        if not failures:
+            return 0
+        cutoff = time.monotonic() - self.window
+        while failures and failures[0] < cutoff:
+            failures.popleft()
+        if not failures:
+            del self._failures[ip]
+        return len(failures)
+
+    def blocked(self, ip: str) -> bool:
+        return self._recent(ip) >= self.max_failures
+
+    def record(self, ip: str) -> None:
+        self._failures[ip].append(time.monotonic())
+
+
 class BasicAuthMiddleware:
     def __init__(self, app, htpasswd: HtpasswdFile):
         self.app = app
         self.htpasswd = htpasswd
+        self.limiter = FailureLimiter()
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
+        ip = client_ip(scope)
+        if self.limiter.blocked(ip):
+            logger.warning("Refused %s: too many failed logins", ip)
+            await send({
+                "type": "http.response.start",
+                "status": 429,
+                "headers": [
+                    (b"content-type", b"text/plain; charset=utf-8"),
+                    (b"retry-after", str(WINDOW).encode()),
+                ],
+            })
+            await send({"type": "http.response.body", "body": b"Too many failed logins. Try again in 15 minutes."})
+            return
         headers = dict(scope["headers"])
         header = headers.get(b"authorization", b"").decode("latin-1")
         user = await self.htpasswd.check(header) if header else None
         if user is not None:
             return await self.app(scope, receive, send)
         if header:
-            logger.warning("Failed login for %r from %s", (_decode(header) or ("?",))[0], (scope.get("client") or ("?",))[0])
+            self.limiter.record(ip)
+            logger.warning("Failed login for %r from %s", (_decode(header) or ("?",))[0], ip)
         await send({
             "type": "http.response.start",
             "status": 401,
