@@ -14,6 +14,8 @@ LLM_CONCURRENCY = int(os.getenv("LLM_CONCURRENCY", "3"))
 
 MAX_RESUMES = int(os.getenv("MAX_RESUMES", "20"))
 MAX_FILE_BYTES = int(os.getenv("MAX_FILE_MB", "10")) * 1024 * 1024
+# seconds between keep-alive pings on /api/screen while the model works (Cloudflare drops quiet connections)
+PING_SECONDS = float(os.getenv("PING_SECONDS", "20"))
 
 CORS_ORIGINS = [o.strip() for o in os.getenv("CORS_ORIGINS", "http://localhost:8400").split(",") if o.strip()]
 

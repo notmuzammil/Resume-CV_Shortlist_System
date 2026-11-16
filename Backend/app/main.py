@@ -31,7 +31,7 @@ if not config.llm_configured():
 
 # While the model works, /api/screen sends {"type":"ping"} this often, so proxies such as the
 # Cloudflare tunnel do not close a connection that has been quiet for too long.
-PING_SECONDS = 20
+PING_SECONDS = config.PING_SECONDS
 LLM_NOT_CONFIGURED = "No AI model is configured. Set LLM_PROVIDERS and the provider settings in Backend/.env and restart the server."
 
 app = FastAPI(title="Resume Shortlisting API")
