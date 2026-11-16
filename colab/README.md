@@ -1,44 +1,51 @@
-# Colab notebook
+# Colab model worker
 
-`Resume_Shortlister_Colab.ipynb` runs the whole app on a free Colab T4 GPU. It installs Ollama,
-downloads the model (default `qwen2.5:14b`), starts the app behind the username/password login, and
-prints a public `https://….trycloudflare.com` link.
+The app runs on your PC. Colab only runs the AI model (Ollama on a free T4 GPU) and gives it a public
+Cloudflare link. The model is cached on your Google Drive (`MyDrive/resume_model_worker`, about 9 GB for
+`qwen2.5:14b`), so it downloads only the first time.
 
-1. colab.research.google.com > **File > Upload notebook** > pick the `.ipynb`.
-2. **Runtime > Change runtime type > T4 GPU**.
-3. **Runtime > Run all**. About 5-8 minutes the first time (mostly the ~9 GB model download).
-4. The setup cell ends with `READY  Open: https://….trycloudflare.com`, the username and the password.
+## Each time you want to use it
 
-The link only works while the Colab session is alive (free tier: about 90 minutes idle, 12 hours max).
-Run all again for a new link and password (set `LOGIN_PASSWORD` in the first cell to keep one).
+1. Open `Colab_Model_Worker.ipynb` in Colab (first time: colab.research.google.com > Upload notebook;
+   after that it is in your Drive under *Colab Notebooks*).
+2. **Runtime > Change runtime type > T4 GPU** (once), then **Runtime > Run all**. Allow Drive access.
+3. When it prints `WORKER READY`, copy its two lines into `Backend/.env`:
 
-`Resume_Shortlister_Colab_TEST.ipynb` is the same notebook plus a last cell that screens 10 sample CVs
-through the public link and prints the shortlist next to the expected category for each.
+       OLLAMA_TARGET=colab
+       OLLAMA_COLAB_URL=https://xxxx.trycloudflare.com
 
-## Changing things
+4. Restart the app. In the app, pick **Colab GPU** under *AI method*.
 
-| You changed | Then run |
+The link changes every time the worker starts, and stops working when the Colab session ends (free tier:
+about 90 minutes idle, 12 hours max). Keep the Colab tab open while you screen CVs.
+
+## Choosing where the model runs
+
+| AI method in the UI | Comes from Backend/.env |
 |---|---|
-| `Backend/...` or `colab/setup_cell.py` | `python colab/build_notebook.py` |
-| `Frontend/src/...` | `python colab/build_notebook.py --build-frontend` |
-| want the 10-CV test notebook too | add `--with-test` |
+| Cloud API | a provider with `_BASE_URL` + `_API_KEY` (e.g. `NVIDIA_...`) |
+| Local CUDA | `OLLAMA_TARGET=local` + `OLLAMA_LOCAL_HOST` (Ollama on this PC) |
+| Colab GPU | `OLLAMA_TARGET=colab` + `OLLAMA_COLAB_URL` (this worker) |
 
-The notebook is generated: never edit the `.ipynb` by hand, edit the source and rebuild.
-`.env`, `.htpasswd` and logs are never packed (the build stops if one would be).
+Answers from the Colab worker are streamed (`OLLAMA_STREAM`, on by default for colab), because Cloudflare
+closes a request that sends nothing back for 100 seconds.
 
-## Testing without a GPU
+## Security note
 
-`tests/mock_llm.py` is a stand-in AI server (keyword rules, not real judgments), and `tests/e2e.py`
-checks login, the path-traversal fix, keep-alive pings, screening of every CV and the login rate limit.
-From the project folder, in three terminals:
+The Cloudflare link has no password: anyone who knows it can use the model while the worker runs.
+The link is random and changes every run; no CVs are stored on Colab. Stop the cell when you are done.
+
+## Changing the notebook
+
+Edit `worker_cell.py` (or `SETTINGS` in `build_notebook.py`), then `python colab/build_notebook.py`.
+
+## Tests
+
+`tests/make_testdata.py` writes a sample JD + 10 CVs; `tests/mock_llm.py` is a stand-in model (keyword rules,
+not real judgments); `tests/e2e.py` checks login, path traversal, pings, the rate limit and screens every CV
+through the running app, printing each CV's category next to the expected one:
 
     python colab/tests/make_testdata.py testdata
-    python -m uvicorn --app-dir colab/tests mock_llm:app --port 9100
+    python colab/tests/e2e.py http://127.0.0.1:8400 admin <password> testdata --provider=ollama
 
-    # Backend/.env needs: LLM_BASE_URL=http://127.0.0.1:9100/v1  LLM_MODEL=mock-model  LLM_JSON_MODE=true
-    cd Backend && python -m uvicorn app.main:app --port 8400
-
-    python colab/tests/e2e.py http://127.0.0.1:8400 admin <password> testdata
-
-The rate-limit check runs last and locks 127.0.0.1 out for 15 minutes; restart the app to clear it,
-or pass `--no-ratelimit`.
+The rate-limit check runs last and locks 127.0.0.1 out for 15 minutes (restart the app, or `--no-ratelimit`).
