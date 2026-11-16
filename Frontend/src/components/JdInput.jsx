@@ -45,7 +45,7 @@ export default function JdInput({ mode, onModeChange, file, onFileChange, text, 
         ) : (
           <button type="button" className="dropzone small" onClick={() => inputRef.current?.click()} disabled={disabled}>
             <strong>Choose JD file</strong>
-            <span>PDF or DOCX</span>
+            <span>PDF, DOCX or TXT</span>
           </button>
         )
       ) : (

@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { fileExt } from "./JdInput.jsx";
 
-const ALLOWED = [".pdf", ".docx"];
+const ALLOWED = [".pdf", ".docx", ".txt"];
 
 export default function ResumeUpload({ files, onChange, maxFiles, disabled }) {
   const inputRef = useRef(null);
@@ -12,7 +12,7 @@ export default function ResumeUpload({ files, onChange, maxFiles, disabled }) {
     const incoming = Array.from(list);
     const valid = incoming.filter((f) => ALLOWED.some((ext) => f.name.toLowerCase().endsWith(ext)));
     const notes = [];
-    if (valid.length < incoming.length) notes.push(`${incoming.length - valid.length} file(s) skipped (only PDF and DOCX are allowed)`);
+    if (valid.length < incoming.length) notes.push(`${incoming.length - valid.length} file(s) skipped (only PDF, DOCX and TXT are allowed)`);
 
     const existing = new Set(files.map((f) => `${f.name}:${f.size}`));
     const fresh = valid.filter((f) => !existing.has(`${f.name}:${f.size}`));
@@ -50,7 +50,7 @@ export default function ResumeUpload({ files, onChange, maxFiles, disabled }) {
         disabled={disabled || files.length >= maxFiles}
       >
         <strong>Drag &amp; drop resumes here, or click to browse</strong>
-        <span>PDF or DOCX, up to {maxFiles} files</span>
+        <span>PDF, DOCX or TXT, up to {maxFiles} files</span>
       </button>
 
       <input

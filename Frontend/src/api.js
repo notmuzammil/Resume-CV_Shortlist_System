@@ -51,7 +51,7 @@ async function post(path, form) {
   try {
     res = await fetch(`${API_URL}${path}`, { method: "POST", body: form });
   } catch {
-    throw new Error("Cannot reach the backend. Make sure it is running on port 8000.");
+    throw new Error("Cannot reach the backend. Make sure it is running (port 8400).");
   }
 
   if (!res.ok) {

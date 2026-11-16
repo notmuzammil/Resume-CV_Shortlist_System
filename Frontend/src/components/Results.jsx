@@ -99,7 +99,7 @@ export default function Results({ results, running, retryCount, onRetry }) {
                           <div className="score-bar">
                             <div className={`score-fill ${categoryClass(r.category)}`} style={{ width: `${r.score}%` }} />
                           </div>
-                          <span>{r.score}</span>
+                          <span>{r.score}%</span>
                         </div>
                       ) : (
                         "—"

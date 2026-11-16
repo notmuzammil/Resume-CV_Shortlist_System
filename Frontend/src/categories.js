@@ -1,8 +1,8 @@
 export const CATEGORIES = [
-  { name: "Highly Suitable", className: "cat-high", range: "Score 78–100" },
-  { name: "Suitable", className: "cat-suitable", range: "Score 51–77" },
-  { name: "Moderate", className: "cat-moderate", range: "Score 41–50" },
-  { name: "Not Suitable", className: "cat-not", range: "40 or under, or missing a deal-breaker" },
+  { name: "Highly Suitable", className: "cat-high", range: "Score 78–100%" },
+  { name: "Suitable", className: "cat-suitable", range: "Score 51–77%" },
+  { name: "Moderate", className: "cat-moderate", range: "Score 41–50%" },
+  { name: "Not Suitable", className: "cat-not", range: "40% or under, or missing a deal-breaker" },
 ];
 
 export const CRITERIA = [

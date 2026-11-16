@@ -66,7 +66,12 @@ export default function App() {
           jdText,
           llm,
           resumes,
-          jdAnalysis: { ...jdAnalysis, must_haves: jdAnalysis.must_haves.map((m) => m.trim()).filter(Boolean) },
+          jdAnalysis: {
+            ...jdAnalysis,
+            must_haves: jdAnalysis.must_haves.map((m) => m.trim()).filter(Boolean),
+            // trimmed the same way, or an edited deal-breaker with a stray space no longer matches its must-have
+            deal_breakers: jdAnalysis.deal_breakers.map((d) => d.trim()).filter(Boolean),
+          },
         },
         (event) => {
           if (event.type === "start") setProgress({ done: 0, total: event.total });
