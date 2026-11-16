@@ -1,0 +1,18 @@
+Login (htpasswd) - deploy steps
+================================
+The whole app (page, assets and API) now asks for a username and password.
+
+1. Unzip over the current Resume_Analyzer folder. Keep the server's existing Backend/.env.
+2. Install the new dependency:   pip install -r Backend/requirements.txt   (adds bcrypt)
+3. Backend/.htpasswd is included with one user: admin (password sent separately).
+4. pm2 restart Resume_Analyzer
+
+Managing users (run inside Backend/, no restart needed):
+  python make_htpasswd.py <user>            add a user or change a password
+  python make_htpasswd.py <user> --delete   remove a user
+  Apache's "htpasswd -B Backend/.htpasswd <user>" works too (bcrypt only, use -B).
+
+Notes:
+- If Backend/.htpasswd is missing, every request is refused (fails closed).
+- HTPASSWD_FILE in Backend/.env changes the file location; leaving it out uses .htpasswd.
+- Basic Auth sends the password with every request, so serve the app over HTTPS.
