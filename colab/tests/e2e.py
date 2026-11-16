@@ -1,6 +1,8 @@
 """End-to-end check against a running app (local, or the public Cloudflare link on Colab).
 
-Usage: python e2e.py <base_url> <user> <password> <testdata_folder> [--no-ratelimit] [--strict] [--out FILE]
+Usage: python e2e.py <base_url> <user> <password> <testdata_folder> [results.json]
+                     [--provider=ID] [--no-ratelimit] [--strict]
+--provider picks the AI method by its id in /api/health (e.g. ollama, nvidia); default: the app's default.
 
 Checks: login required, path traversal blocked, unknown /api/ path is 404, health, JD analysis,
 every CV screened through the streaming endpoint, then compares each CV with the expected category
@@ -74,8 +76,13 @@ def main() -> None:
 
     health = client.get("/api/health").json()
     check(health["llm_configured"], f"health: {[(p['id'], p['models'], p['error']) for p in health['providers']]}")
-    provider = health["default"]["provider"] or health["providers"][0]["id"]
-    model = health["default"]["model"] or next(p for p in health["providers"] if p["id"] == provider)["models"][0]
+    chosen = next((f.split("=", 1)[1] for f in flags if f.startswith("--provider=")), "")
+    provider = chosen or health["default"]["provider"] or health["providers"][0]["id"]
+    listed = next((p for p in health["providers"] if p["id"] == provider), None)
+    if not check(bool(listed and listed["models"]), f"provider {provider!r} is reachable and has models"):
+        finish()
+    model = health["default"]["model"] if not chosen and health["default"]["model"] else listed["models"][0]
+    print(f"Using {listed['label']} ({listed.get('kind')}): {model}")
 
     # --- JD analysis ---
     jd = (data / "JD_senior_accountant.txt").read_text(encoding="utf-8")

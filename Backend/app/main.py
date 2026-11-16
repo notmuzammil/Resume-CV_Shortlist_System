@@ -20,12 +20,15 @@ logger = logging.getLogger("app.main")
 logger.info("Starting: default provider=%s model=%s log_level=%s", config.DEFAULT_PROVIDER or "none", config.DEFAULT_MODEL or "first listed", config.LOG_LEVEL)
 for p in config.PROVIDERS.values():
     logger.info(
-        "Provider %s (%s): base_url=%s models=%s fallback=%s concurrency=%d timeout=%ds key=%s",
+        "Provider %s (%s): base_url=%s models=%s fallback=%s concurrency=%d timeout=%ds key=%s stream=%s",
         p.id, p.label, p.base_url, ",".join(p.models) or "asked from the server", p.fallback_model or "none",
-        p.concurrency, p.timeout, "set" if p.api_key else "none",
+        p.concurrency, p.timeout, "set" if p.api_key else "none", p.stream,
     )
 for name in config.SKIPPED_PROVIDERS:
-    logger.warning("Provider %s is left out: set %s_BASE_URL (and %s_API_KEY if it needs one) in Backend/.env", name, name, name)
+    logger.warning(
+        "Provider %s is left out: in Backend/.env set %s_BASE_URL (and %s_API_KEY if it needs one), or %s_TARGET "
+        "with %s_LOCAL_HOST / %s_COLAB_URL", name, name, name, name, name, name,
+    )
 if not config.llm_configured():
     logger.error("No AI provider is configured: set LLM_PROVIDERS and each provider's settings in Backend/.env")
 

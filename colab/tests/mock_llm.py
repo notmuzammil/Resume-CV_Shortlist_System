@@ -14,6 +14,7 @@ import os
 import re
 
 from fastapi import FastAPI, Request
+from fastapi.responses import StreamingResponse
 
 app = FastAPI()
 DELAY = float(os.getenv("MOCK_DELAY", "0.2"))
@@ -117,6 +118,20 @@ def _resume_answer(prompt: str) -> dict:
     }
 
 
+async def _stream(text: str, model: str):
+    """OpenAI-style server-sent events: the answer in pieces spread over DELAY, then usage, then [DONE]."""
+    pieces = [text[i:i + 200] for i in range(0, len(text), 200)]
+    for i, piece in enumerate(pieces):
+        await asyncio.sleep(DELAY / len(pieces))
+        chunk = {"id": "mock", "object": "chat.completion.chunk", "created": 0, "model": model,
+                 "choices": [{"index": 0, "delta": {"content": piece},
+                              "finish_reason": "stop" if i == len(pieces) - 1 else None}]}
+        yield f"data: {json.dumps(chunk)}\n\n"
+    usage = {"prompt_tokens": 100, "completion_tokens": 100, "total_tokens": 200}
+    yield f"data: {json.dumps({'id': 'mock', 'object': 'chat.completion.chunk', 'created': 0, 'model': model, 'choices': [], 'usage': usage})}\n\n"
+    yield "data: [DONE]\n\n"
+
+
 @app.get("/v1/models")
 def models():
     return {"object": "list", "data": [{"id": "mock-model", "object": "model", "created": 0, "owned_by": "mock"}]}
@@ -127,6 +142,8 @@ async def chat(req: Request):
     body = await req.json()
     prompt = body["messages"][-1]["content"]
     answer = _resume_answer(prompt) if "=== RESUME ===" in prompt else _jd_answer()
+    if body.get("stream"):
+        return StreamingResponse(_stream(json.dumps(answer), body["model"]), media_type="text/event-stream")
     await asyncio.sleep(DELAY)
     return {
         "id": "mock", "object": "chat.completion", "created": 0, "model": body["model"],

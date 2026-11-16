@@ -1,5 +1,12 @@
 const STORAGE_KEY = "resume-shortlister.model";
 
+// how each kind of provider is described on its button (kind comes from /api/health)
+const KIND = {
+  api: { title: "Cloud API", hint: "Hosted model, needs an API key" },
+  local: { title: "Local CUDA", hint: "Ollama on this PC's GPU" },
+  colab: { title: "Colab GPU", hint: "Ollama on the Colab worker" },
+};
+
 export function initialModel(health) {
   const offered = (health.providers || []).flatMap((p) => p.models.map((model) => ({ provider: p.id, model })));
   const isOffered = (choice) => offered.some((o) => o.provider === choice?.provider && o.model === choice?.model);
@@ -15,9 +22,9 @@ export function initialModel(health) {
 }
 
 export default function ModelSelect({ providers, value, onChange, disabled }) {
-  function select(event) {
-    const [provider, model] = JSON.parse(event.target.value);
-    const choice = { provider, model };
+  const current = providers.find((p) => p.id === value?.provider);
+
+  function choose(choice) {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(choice));
     } catch {
@@ -25,31 +32,51 @@ export default function ModelSelect({ providers, value, onChange, disabled }) {
     onChange(choice);
   }
 
+  function pickMethod(provider) {
+    if (provider.models.length) choose({ provider: provider.id, model: provider.models[0] });
+  }
+
   return (
-    <label className="model-select">
-      <span className="muted small">AI model</span>
-      <select
-        className="jd-text"
-        value={value ? JSON.stringify([value.provider, value.model]) : ""}
-        onChange={select}
-        disabled={disabled}
-      >
-        {!value && <option value="">No model available</option>}
-        {providers.map((p) => (
-          <optgroup key={p.id} label={p.label}>
-            {p.models.map((model) => (
-              <option key={model} value={JSON.stringify([p.id, model])}>
-                {model}
-              </option>
-            ))}
-            {!p.models.length && (
-              <option disabled value={JSON.stringify([p.id, ""])}>
-                {p.error ? `${p.error}: is the server running?` : "No models found"}
-              </option>
-            )}
-          </optgroup>
-        ))}
-      </select>
-    </label>
+    <div className="model-select">
+      <span className="muted small">AI method</span>
+      <div className="method-options" role="radiogroup" aria-label="AI method">
+        {providers.map((p) => {
+          const kind = KIND[p.kind] || KIND.api;
+          const down = !p.models.length;
+          return (
+            <button
+              key={p.id}
+              type="button"
+              role="radio"
+              aria-checked={p.id === value?.provider}
+              className={`method ${p.id === value?.provider ? "active" : ""}`}
+              onClick={() => pickMethod(p)}
+              disabled={disabled || down}
+              title={down ? `${p.label}: ${p.error || "no models"}. Is it running?` : kind.hint}
+            >
+              <strong>{kind.title}</strong>
+              <span className="small">{down ? p.error || "No models" : p.label}</span>
+            </button>
+          );
+        })}
+      </div>
+      {!value && <p className="muted small">No AI method is reachable. Check Backend/.env and that the model server is running.</p>}
+      {current && current.models.length > 1 && (
+        <select
+          className="jd-text"
+          aria-label="Model"
+          value={value.model}
+          onChange={(e) => choose({ provider: current.id, model: e.target.value })}
+          disabled={disabled}
+        >
+          {current.models.map((model) => (
+            <option key={model} value={model}>
+              {model}
+            </option>
+          ))}
+        </select>
+      )}
+      {current && current.models.length === 1 && <span className="muted small">Model: {value.model}</span>}
+    </div>
   );
 }

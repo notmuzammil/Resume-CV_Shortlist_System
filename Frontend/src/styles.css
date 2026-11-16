@@ -92,6 +92,47 @@ button {
   cursor: pointer;
 }
 
+.method-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.method {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 120px;
+  padding: 7px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.method span {
+  color: var(--muted);
+}
+
+.method:hover:not(:disabled) {
+  border-color: var(--primary);
+}
+
+.method.active {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+
+.method:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 .muted {
   color: var(--muted);
 }

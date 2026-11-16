@@ -6,6 +6,7 @@ import random
 import re
 import time
 import unicodedata
+from types import SimpleNamespace
 
 from openai import APIError, AsyncOpenAI, AuthenticationError, RateLimitError
 
@@ -197,11 +198,17 @@ async def provider_models(provider: config.Provider) -> list[str]:
 
 async def available_models() -> list[dict]:
     async def describe(provider: config.Provider) -> dict:
+        kind = kind_of(provider)
         try:
-            return {"id": provider.id, "label": provider.label, "models": await provider_models(provider), "error": None}
+            return {"id": provider.id, "label": provider.label, "kind": kind, "models": await provider_models(provider), "error": None}
         except Exception as exc:
             logger.warning("Could not list the models of %s (%s): %s", provider.label, provider.base_url, exc)
-            return {"id": provider.id, "label": provider.label, "models": [], "error": "Not reachable"}
+            return {"id": provider.id, "label": provider.label, "kind": kind, "models": [], "error": "Not reachable"}
+
+    def kind_of(provider: config.Provider) -> str:
+        if provider.target:
+            return provider.target
+        return "local" if any(h in provider.base_url for h in ("://127.0.0.1", "://localhost")) else "api"
 
     return list(await asyncio.gather(*(describe(p) for p in config.PROVIDERS.values())))
 
@@ -324,7 +331,7 @@ async def _create(provider: config.Provider, model: str, messages: list[dict], m
     for attempt in range(RATE_LIMIT_RETRIES + 1):
         start = time.perf_counter()
         try:
-            response = await _get_client(provider).chat.completions.create(
+            request = dict(
                 model=model,
                 messages=messages,
                 # temperature 0 and a fixed seed: the same resume and JD get the same ratings on every run
@@ -333,6 +340,10 @@ async def _create(provider: config.Provider, model: str, messages: list[dict], m
                 max_tokens=max_tokens,
                 **extra,
             )
+            if provider.stream:
+                response = await _streamed(_get_client(provider), request)
+            else:
+                response = await _get_client(provider).chat.completions.create(**request)
             _log_response(name, response, time.perf_counter() - start)
             # a prompt that fills the context window was cut off by the server
             prompt_tokens = response.usage.prompt_tokens if response.usage else 0
@@ -350,6 +361,26 @@ async def _create(provider: config.Provider, model: str, messages: list[dict], m
                 raise
             logger.warning("Rate limited by %s, retry %d of %d", name, attempt + 1, RATE_LIMIT_RETRIES)
             await asyncio.sleep(3 * 2**attempt + random.random())
+
+async def _streamed(client: AsyncOpenAI, request: dict):
+    """Streams the answer and returns it in the same shape as a normal (non-streamed) response.
+
+    Used for a model behind a tunnel: Cloudflare closes a request that sends nothing back for 100
+    seconds, and a slow GPU can take longer than that to write a whole evaluation.
+    """
+    parts, finish, usage = [], None, None
+    stream = await client.chat.completions.create(**request, stream=True, stream_options={"include_usage": True})
+    async for chunk in stream:
+        if chunk.usage:
+            usage = chunk.usage
+        for choice in chunk.choices:
+            if choice.delta and choice.delta.content:
+                parts.append(choice.delta.content)
+            if choice.finish_reason:
+                finish = choice.finish_reason
+    message = SimpleNamespace(content="".join(parts))
+    return SimpleNamespace(choices=[SimpleNamespace(message=message, finish_reason=finish)], usage=usage)
+
 
 def _log_response(model: str, response, seconds: float) -> None:
     usage = response.usage

@@ -43,6 +43,18 @@ class Provider:
     context_length: int = 0
     # ask for a JSON object response so the model cannot return malformed JSON
     json_mode: bool = False
+    # stream the answer: bytes keep flowing, so a tunnel (Cloudflare drops requests silent for 100s) stays open
+    stream: bool = False
+    # where an Ollama-style provider runs: "local" (this PC's GPU) or "colab" (the Colab worker), "" = not set
+    target: str = ""
+
+
+# {NAME}_TARGET picks one of these: the URL comes from {NAME}_{TARGET}_URL (or _HOST)
+TARGETS = {"local": "local CUDA", "colab": "Colab GPU"}
+
+
+def _truthy(value: str) -> bool:
+    return value.strip().lower() in ("1", "true", "yes")
 
 
 def _host_url(host: str) -> str:
@@ -63,15 +75,25 @@ def _load_providers() -> tuple[dict[str, Provider], list[str]]:
         def get(key: str, default: str = "") -> str:
             return os.getenv(f"{name}_{key}", default).strip()
 
-        base_url, api_key = get("BASE_URL") or _host_url(get("HOST")), get("API_KEY")
+        target = get("TARGET").lower()
+        if target:
+            if target not in TARGETS:
+                raise SystemExit(f"{name}_TARGET={target} is not valid: use {' or '.join(TARGETS)}")
+            base_url = _host_url(get(f"{target.upper()}_URL") or get(f"{target.upper()}_HOST"))
+        else:
+            base_url = get("BASE_URL") or _host_url(get("HOST"))
+        api_key = get("API_KEY")
         if not base_url or "xxxx" in api_key:
             skipped.append(name)
             continue
         provider_id = "default" if name == "LLM" else name.lower()
         model = get("MODEL")
+        default_label = "AI model" if name == "LLM" else name.title()
+        if target:
+            default_label = f"{default_label} ({TARGETS[target]})"
         providers[provider_id] = Provider(
             id=provider_id,
-            label=get("LABEL", "AI model" if name == "LLM" else name.title()),
+            label=get("LABEL", default_label),
             base_url=base_url,
             api_key=api_key,
             models=tuple(m.strip() for m in get("MODELS", model).split(",") if m.strip()),
@@ -80,7 +102,10 @@ def _load_providers() -> tuple[dict[str, Provider], list[str]]:
             timeout=int(get("TIMEOUT", str(LLM_TIMEOUT))),
             concurrency=int(get("CONCURRENCY", str(LLM_CONCURRENCY))),
             context_length=int(get("CONTEXT_LENGTH", "0")),
-            json_mode=get("JSON_MODE", "false").lower() in ("1", "true", "yes"),
+            json_mode=_truthy(get("JSON_MODE", "false")),
+            # a Colab worker is always behind a Cloudflare tunnel, so it streams unless told otherwise
+            stream=_truthy(get("STREAM", "true" if target == "colab" else "false")),
+            target=target,
         )
     return providers, skipped
 
