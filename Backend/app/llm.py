@@ -441,6 +441,11 @@ def _normalize_resume(data: dict, jd: dict, today: datetime.date, resume_text: s
     score = round(sum(weights[key] * ratings[key] for key in CRITERIA) / 10)
 
     positions = _work_history(data.get("positions"), today)
+    if _is_software_role(jd):
+        for p in positions:
+            # the model sometimes marks a developer job as not relevant to a software role; the title settles it
+            if not p["relevant"] and SOFTWARE_TITLE.search(p["title"]):
+                p["relevant"] = True
     relevant = [p for p in positions if p["relevant"]]
     relevant_years = _years(relevant)
 
@@ -455,6 +460,10 @@ def _normalize_resume(data: dict, jd: dict, today: datetime.date, resume_text: s
     if overqualified and category == "Highly Suitable":
         # far above the role's level: still shown and scored, but not offered as a top match for this role
         category = "Suitable"
+    others = [m for m in must_haves if not m["deal_breaker"]]
+    if others and category in ("Highly Suitable", "Suitable") and sum(m["met"] is False for m in others) * 2 >= len(others):
+        # missing half or more of the must-haves: not a real match whatever the ratings say
+        category = "Moderate"
 
     return {
         "candidate_name": _str(data.get("candidate_name")) or "Unknown",
@@ -523,6 +532,17 @@ def _years(positions: list[dict]) -> float:
         months.update(range(p["start"], p["end"] + 1))
     return round(len(months) / 12, 1)
 
+SOFTWARE_TITLE = re.compile(
+    r"develop|programm|software|full[\s-]?stack|back[\s-]?end|front[\s-]?end|\bweb\b|\bmobile\b|devops|"
+    r"\bai\b|\bml\b|machine learning|data scien|\bsde\b|\bswe\b", re.IGNORECASE)
+
+
+def _is_software_role(jd: dict) -> bool:
+    return bool(SOFTWARE_TITLE.search(f"{jd.get('job_title') or ''} {jd.get('department') or ''}")
+                or re.search(r"engineer", jd.get("job_title") or "", re.IGNORECASE)
+                and re.search(r"software|engineering|technology|\bit\b", jd.get("department") or "", re.IGNORECASE))
+
+
 # More than this many years above the JD's upper experience limit counts as overqualified.
 OVERQUALIFIED_MARGIN_YEARS = 3
 
@@ -567,7 +587,7 @@ def _match_must_haves(
                 met = True
                 evidence = f"{evidence} (the AI marked this missing, but the quoted degree is completed and matches the level and field)"
         if met is not True:
-            stack = _stack_named(requirement, resume_text)
+            stack = _stack_named(requirement, resume_text) or _alternative_named(requirement, resume_text)
             if stack:
                 met, evidence = True, stack
         result.append(
@@ -595,6 +615,31 @@ def _stack_named(requirement: str, resume_text: str) -> str | None:
     for acronym, parts in STACKS.items():
         if re.search(rf"\b{acronym}\b", low_req) and all(re.search(STACK_PARTS[p], low_resume) for p in parts):
             return f"The resume names every part of the {acronym.upper()} stack: {', '.join(parts)}"
+    return None
+
+
+# ".js" names whose bare word is ordinary English: these need the ".js"/"js" to count
+COMMON_WORD_TECH = {"next", "express", "nest", "ember", "meteor", "backbone"}
+
+
+def _alternative_named(requirement: str, resume_text: str) -> str | None:
+    """Evidence when a must-have is a short list of alternatives ("Next.js or Angular or Vue.js",
+    "MySQL, Oracle or MongoDB") and the resume names one of them. Longer phrases are left to the AI."""
+    if DEGREE_PATTERN.search(requirement) or QUALIFICATION_PATTERN.search(requirement):
+        return None
+    options = [o.strip(" .") for o in re.split(r"\s*(?:,|/|\bor\b|\|)\s*", requirement) if o.strip(" .")]
+    if len(options) < 2 or any(len(o.split()) > 2 for o in options):
+        return None
+    for option in options:
+        if len(option) < 2:  # "R", "C": too short to match safely
+            continue
+        if option.lower().endswith(".js"):
+            base = re.escape(option[:-3])
+            pattern = base + (r"\.?js" if option[:-3].lower() in COMMON_WORD_TECH else r"(\.?js)?")
+        else:
+            pattern = re.escape(option)
+        if re.search(rf"(?<![A-Za-z0-9]){pattern}(?![A-Za-z0-9])", resume_text, re.IGNORECASE):
+            return f"The resume names {option}"
     return None
 
 

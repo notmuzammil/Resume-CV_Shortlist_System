@@ -303,6 +303,7 @@ if os.path.exists(FRONTEND_DIST):
             return FileResponse(file_path)
         if full_path == "api" or full_path.startswith("api/"):
             raise HTTPException(404, "Not found")
-        return FileResponse(os.path.join(FRONTEND_DIST, "index.html"))
+        # index.html names the current build's asset files: never let a browser keep an old copy after an update
+        return FileResponse(os.path.join(FRONTEND_DIST, "index.html"), headers={"Cache-Control": "no-cache"})
 else:
     logger.warning("Frontend build not found at %s. Run 'npm run build' inside Frontend/", FRONTEND_DIST)

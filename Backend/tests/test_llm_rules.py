@@ -119,6 +119,41 @@ def test_no_upper_limit_means_no_flag():
     assert r["overqualified"] is None and r["category"] == "Highly Suitable"
 
 
+def test_one_named_alternative_meets_the_must_have():
+    req = "Next.js or Angular or Vue.js"
+    item = {"requirement": req, "met": False, "evidence": "Not mentioned in resume"}
+    assert check(req, item, "Frontend Technologies: React, Angular, HTML, CSS", deal_breaker=False)["met"] is True
+    assert check(req, item, "Built with Vue and Laravel", deal_breaker=False)["met"] is True
+    # "next" alone is an ordinary word: only Next.js / NextJS count
+    assert check(req, item, "Planned the next release with React", deal_breaker=False)["met"] is False
+
+
+def test_long_alternatives_are_left_to_the_ai():
+    req = "Experience integrating OpenAI or similar LLM APIs"
+    item = {"requirement": req, "met": False, "evidence": "Not mentioned in resume"}
+    assert check(req, item, "Used OpenAI in a project", deal_breaker=False)["met"] is False
+
+
+def test_developer_job_is_relevant_for_software_role():
+    data = {"positions": [{"title": "Senior Backend Developer", "start": "2019-01", "end": "Present", "relevant": False},
+                          {"title": "Regional Head - Outgoing Sales", "start": "2017-01", "end": "2018-12", "relevant": False}],
+            "ratings": {k: 5 for k in ("skills", "experience", "education", "fit")}, "must_haves": []}
+    r = llm._normalize_resume(data, ENTRY_JD, TODAY, "resume")
+    assert [p["relevant"] for p in r["positions"]] == [True, False]
+
+
+def test_missing_half_the_must_haves_caps_at_moderate():
+    jd = {**ENTRY_JD, "max_experience_years": None, "min_experience_years": None,
+          "must_haves": ["MERN stack", "Vue.js or Angular", "OpenAI API", "MySQL"]}
+    data = {"positions": [], "ratings": {k: 8 for k in ("skills", "experience", "education", "fit")},
+            "must_haves": [{"requirement": "MERN stack", "met": False, "evidence": "Not mentioned in resume"},
+                           {"requirement": "Vue.js or Angular", "met": False, "evidence": "Not mentioned in resume"},
+                           {"requirement": "OpenAI API", "met": True, "evidence": "OpenAI API"},
+                           {"requirement": "MySQL", "met": True, "evidence": "MySQL"}]}
+    r = llm._normalize_resume(data, jd, TODAY, "Skills: OpenAI API, MySQL")
+    assert r["score"] == 80 and r["category"] == "Moderate"
+
+
 def test_education_years_must_have_is_kept():
     import asyncio
 

@@ -8,7 +8,13 @@ export default function Results({ results, running, retryCount, onRetry }) {
 
   const sorted = useMemo(
     () =>
-      [...results].sort((a, b) => categoryRank(a) - categoryRank(b) || (b.score ?? -1) - (a.score ?? -1)),
+      // within a category, candidates at the role's level come before overqualified ones, then by score
+      [...results].sort(
+        (a, b) =>
+          categoryRank(a) - categoryRank(b) ||
+          Number(!!a.overqualified) - Number(!!b.overqualified) ||
+          (b.score ?? -1) - (a.score ?? -1)
+      ),
     [results]
   );
 
