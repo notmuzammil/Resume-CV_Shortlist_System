@@ -49,3 +49,14 @@ through the running app, printing each CV's category next to the expected one:
     python colab/tests/e2e.py http://127.0.0.1:8400 admin <password> testdata --provider=ollama
 
 The rate-limit check runs last and locks 127.0.0.1 out for 15 minutes (restart the app, or `--no-ratelimit`).
+
+## Checking quality on real CVs
+
+- `python colab/tests/audit_extraction.py <cv folder>` (needs `pip install pymupdf`, audit only): compares the
+  app's text with a second PDF reader and lists any word the app would miss, scanned pages and hidden links.
+- `python colab/tests/screen_batch.py <jd file> <cv folder> --start-app` screens a folder through the app and saves
+  the JD analysis, every result, a CSV and a summary in `test_results/` (gitignored: it holds personal data).
+- Every shortlist made in the app is also saved to `Backend/logs/screenings/` (set `SAVE_SCREENINGS=false` to stop).
+- `python colab/tests/check_expected.py <screening.json> <expected.json>` grades a saved shortlist against the
+  outcomes you expect (categories, deal-breakers, overqualified flag, rank, named must-haves).
+- Unit tests for the rules: `cd Backend && python tests/test_llm_rules.py && python tests/test_parsers.py`.
