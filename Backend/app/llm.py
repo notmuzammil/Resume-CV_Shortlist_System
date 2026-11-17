@@ -652,8 +652,20 @@ def _check_degree_end(met, evidence, degree_end: str | None, resume_text: str, t
     if finished is True and met is False and UNFINISHED_PATTERN.search(evidence or ""):
         return None, f"The AI said the degree is not completed, but it ended {degree_end}. Check the resume manually."
     if finished is None and degree_end and met is True:
+        line = _degree_line(evidence, resume_text)
+        if line is not None and not re.search(r"\b(19|20)\d\d\b", line):
+            # the CV gives no year for this degree; a "Present" or "Expected" from the AI was borrowed from elsewhere
+            return None, f"Graduation year not stated on the CV. Check manually. {evidence}"
         return None, f"Could not confirm the degree is completed (end date: {degree_end}). Check the resume. {evidence}"
     return met, evidence
+
+
+def _degree_line(evidence: str | None, resume_text: str) -> str | None:
+    """The resume line the AI quoted as the degree, or None when the quote is not on a single line."""
+    quote = _compact(evidence or "")
+    if len(quote) < 6:
+        return None
+    return next((line for line in resume_text.splitlines() if quote in _compact(line)), None)
 
 def _degree_finished(degree_end: str | None, resume_text: str, today: datetime.date) -> bool | None:
     text = (degree_end or "").lower()

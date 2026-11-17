@@ -73,6 +73,18 @@ def test_sixteen_years_any_field():
     assert check(req, item, resume)["met"] is True
 
 
+def test_degree_without_year_says_year_not_stated():
+    resume = ("Vice President Nov 2025 – Present\nEDUCATION\n"
+              "• Bachelor of Science in Computer Science (BSCS) - Virtual University\n"
+              "• ACCP (Aptech Certified Computer Professional) - Aptech NN, 2018")
+    req = "Bachelor's degree (16 years of education)"
+    item = {"requirement": req, "met": True, "degree_end": "Present",  # the AI borrowed "Present" from the job line
+            "evidence": "Bachelor of Science in Computer Science (BSCS) - Virtual University"}
+    result = check(req, item, resume)
+    assert result["met"] is None
+    assert result["evidence"].startswith("Graduation year not stated on the CV.") and "Present" not in result["evidence"]
+
+
 def test_completed_degree_in_current_year_by_month():
     item = {"requirement": CS_REQ, "met": True, "degree_end": "June 2026",
             "evidence": "Bachelor of Science in Computer Science"}
