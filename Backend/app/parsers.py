@@ -39,7 +39,22 @@ def _pdf_text(data: bytes) -> str:
             reader.decrypt("")
         except Exception as exc:
             raise ParseError("PDF is password protected.") from exc
-    return "\n".join(page.extract_text() or "" for page in reader.pages)
+    return "\n".join(_page_text(page) for page in reader.pages)
+
+
+def _page_text(page) -> str:
+    text = page.extract_text() or ""
+    # Some PDFs (e.g. exported from Google Docs) come out as one word per line, which breaks up every
+    # phrase and date. pypdf's layout mode rebuilds the lines for those pages.
+    lines = [line for line in text.splitlines() if line.strip()]
+    if len(lines) >= 30 and sum(len(line.split()) == 1 for line in lines) / len(lines) > 0.6:
+        try:
+            layout = page.extract_text(extraction_mode="layout") or ""
+        except Exception:
+            return text
+        if layout.strip():
+            return layout
+    return text
 
 
 def _docx_text(data: bytes) -> str:

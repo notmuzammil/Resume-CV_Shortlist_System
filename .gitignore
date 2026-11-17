@@ -23,3 +23,6 @@ Thumbs.db
 
 # Sample JD + CVs written by colab/tests/make_testdata.py
 testdata/
+
+# Screening runs from colab/tests/screen_batch.py (contain candidates' personal data)
+test_results/

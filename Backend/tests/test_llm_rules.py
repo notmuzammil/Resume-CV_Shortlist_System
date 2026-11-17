@@ -1,0 +1,106 @@
+"""Unit tests for the rule-based checks in app/llm.py (no AI model needed).
+
+Run from Backend/:  python -m pytest tests -q     (or: python tests/test_llm_rules.py)
+"""
+import datetime
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from app import llm  # noqa: E402
+
+TODAY = datetime.date(2026, 11, 17)
+SHAMIQ = "Education\nILMA University (formerly IBT), Bachelor of Science, Computer Science 2023\nSkills: React.js, Node.js"
+SUMIT = "FAST – National University of Computer and Emerging Sciences Aug 2022 – June 2026\nBachelor of Science in Computer Science"
+CS_REQ = "Bachelor's or Master's in Computer Science or related field"
+
+
+def check(requirement, item, resume, deal_breaker=True):
+    return llm._match_must_haves([requirement], [requirement] if deal_breaker else [], [item], resume, TODAY)[0]
+
+
+def test_year_month():
+    assert llm._year_month("June 2026") == (2026, 6)
+    assert llm._year_month("2026-06") == (2026, 6)
+    assert llm._year_month("06/2026") == (2026, 6)
+    assert llm._year_month("Aug 2022 – June 2026") == (2026, 6)
+    assert llm._year_month("2023") == (2023, None)
+    assert llm._year_month("no date") == (None, None)
+
+
+def test_degree_finished_with_month_name():
+    assert llm._degree_finished("June 2026", SUMIT, TODAY) is True
+    assert llm._degree_finished("Expected 2027", "expected 2027", TODAY) is False
+    assert llm._degree_finished("Dec 2026", "Dec 2026", TODAY) is False
+
+
+def test_ai_marked_completed_matching_degree_missing_is_corrected():
+    item = {"requirement": CS_REQ, "met": False, "degree_end": "2023",
+            "evidence": "ILMA University (formerly IBT), Bachelor of Science, Computer Science 2023"}
+    assert check(CS_REQ, item, SHAMIQ)["met"] is True
+
+
+def test_in_progress_degree_stays_missing():
+    resume = "Bachelor of Computer Science (BSCS) — DHA Suffa University, Karachi (Final Year — Expected 2027)"
+    item = {"requirement": CS_REQ, "met": False, "degree_end": "Expected 2027",
+            "evidence": "Bachelor of Computer Science (BSCS) — DHA Suffa University, Karachi (Final Year — Expected 2027)"}
+    assert check(CS_REQ, item, resume)["met"] is False
+
+
+def test_wrong_field_stays_missing():
+    req = "Bachelor's degree in Accounting, Finance or Commerce"
+    resume = "BS Computer Science, FAST NUCES, 2013 - 2017"
+    item = {"requirement": req, "met": False, "degree_end": "2017", "evidence": "BS Computer Science, FAST NUCES, 2013 - 2017"}
+    assert check(req, item, resume)["met"] is False
+
+
+def test_diploma_does_not_count_as_bachelor():
+    req = "Bachelor's degree in Accounting, Finance or Commerce"
+    resume = "Diploma of Associate Engineering (DAE) in Electrical, Government College of Technology, 2013 - 2015"
+    item = {"requirement": req, "met": False, "degree_end": "2015", "evidence": resume}
+    assert check(req, item, resume)["met"] is False
+
+
+def test_evidence_not_in_resume_is_not_trusted():
+    item = {"requirement": CS_REQ, "met": False, "degree_end": "2023", "evidence": "Bachelor of Science, Computer Science 2023"}
+    assert check(CS_REQ, item, "Matriculation 2015. Cashier.")["met"] is False
+
+
+def test_sixteen_years_any_field():
+    req = "Bachelor's degree (16 years of education)"
+    resume = "BBA, IBA Karachi, 2016 - 2020"
+    item = {"requirement": req, "met": False, "degree_end": "2020", "evidence": "BBA, IBA Karachi, 2016 - 2020"}
+    assert check(req, item, resume)["met"] is True
+
+
+def test_completed_degree_in_current_year_by_month():
+    item = {"requirement": CS_REQ, "met": True, "degree_end": "June 2026",
+            "evidence": "Bachelor of Science in Computer Science"}
+    assert check(CS_REQ, item, SUMIT)["met"] is True
+
+
+def test_education_years_must_have_is_kept():
+    import asyncio
+
+    async def fake_complete(prompt, max_tokens, provider, model):
+        return {"job_title": "AI Full Stack Engineer", "weights": {"skills": 40, "experience": 30, "education": 20, "fit": 10},
+                "min_experience_years": 0.5, "experience_requirement": "6+ months",
+                "must_haves": ["Bachelor's degree (16 years of education)", "6+ months of full stack experience",
+                               "Strong foundation in MERN Stack"],
+                "deal_breakers": ["Bachelor's degree (16 years of education)"]}, model
+
+    original = llm._complete_json
+    llm._complete_json = fake_complete
+    try:
+        jd = asyncio.run(llm.analyze_jd("jd", None, "m"))
+    finally:
+        llm._complete_json = original
+    assert jd["must_haves"][0] == "Bachelor's degree (16 years of education)"
+    assert jd["deal_breakers"] == ["Bachelor's degree (16 years of education)"]
+
+
+if __name__ == "__main__":
+    for name, fn in list(globals().items()):
+        if name.startswith("test_"):
+            fn()
+            print("ok", name)
