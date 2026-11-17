@@ -92,6 +92,33 @@ def test_mern_with_a_missing_part_stays_missing():
     assert check("Strong foundation in MERN Stack", item, resume, deal_breaker=False)["met"] is False
 
 
+ENTRY_JD = {"job_title": "AI Full Stack Engineer", "weights": {"skills": 40, "experience": 30, "education": 20, "fit": 10},
+            "min_experience_years": 0.5, "max_experience_years": 0.5, "experience_requirement": "6+ months",
+            "must_haves": [], "deal_breakers": []}
+
+
+def evaluate(jd, start, ratings=9):
+    data = {"positions": [{"title": "Engineer", "start": start, "end": "Present", "relevant": True}],
+            "ratings": {k: ratings for k in ("skills", "experience", "education", "fit")}, "must_haves": []}
+    return llm._normalize_resume(data, jd, TODAY, "resume")
+
+
+def test_senior_on_entry_level_role_is_flagged_and_capped():
+    r = evaluate(ENTRY_JD, "2017-01")  # ~10 years for a 0-6 month role
+    assert r["overqualified"] and "6 months" in r["overqualified"]
+    assert r["score"] == 90 and r["category"] == "Suitable"
+
+
+def test_level_fit_candidate_is_not_flagged():
+    r = evaluate(ENTRY_JD, "2025-06")  # ~1.5 years
+    assert r["overqualified"] is None and r["category"] == "Highly Suitable"
+
+
+def test_no_upper_limit_means_no_flag():
+    r = evaluate({**ENTRY_JD, "max_experience_years": None}, "2010-01")
+    assert r["overqualified"] is None and r["category"] == "Highly Suitable"
+
+
 def test_education_years_must_have_is_kept():
     import asyncio
 

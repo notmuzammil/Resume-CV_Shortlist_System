@@ -113,6 +113,11 @@ function MustHaveEditor({ analysis, onChange }) {
     });
   }
 
+  function setMaxYears(value) {
+    const years = value === "" ? null : Number(value);
+    onChange({ ...analysis, max_experience_years: years > 0 ? years : null });
+  }
+
   return (
     <>
       <p className="muted small">
@@ -132,6 +137,18 @@ function MustHaveEditor({ analysis, onChange }) {
           placeholder="None"
           value={analysis.min_experience_years ?? ""}
           onChange={(e) => setYears(e.target.value)}
+        />
+      </label>
+      <label className="years-row" title="Candidates with more than 3 years above this are flagged Overqualified">
+        <span>Maximum years (role level)</span>
+        <input
+          type="number"
+          min="0"
+          step="0.5"
+          className="jd-text years-input"
+          placeholder="No limit"
+          value={analysis.max_experience_years ?? ""}
+          onChange={(e) => setMaxYears(e.target.value)}
         />
       </label>
 

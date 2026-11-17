@@ -116,6 +116,7 @@ export default function Results({ results, running, retryCount, onRetry }) {
                         <div className="check-note small">? Check manually: {r.unverified_deal_breakers.join(", ")}</div>
                       )}
                       {warnings.length > 0 && <div className="missing-note small">⚠ Missing: {warnings.join(", ")}</div>}
+                      {r.overqualified && <div className="check-note small">↑ Overqualified: {r.overqualified}</div>}
                     </td>
                     <td className="hide-sm">
                       {r.relevant_experience_years != null ? (

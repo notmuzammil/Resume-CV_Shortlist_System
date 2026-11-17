@@ -1,6 +1,7 @@
 import io
 import os
 import re
+import unicodedata
 from docx import Document
 from pypdf import PdfReader
 
@@ -70,8 +71,13 @@ def _docx_text(data: bytes) -> str:
     return "\n".join(parts)
 
 
+# A letter-spaced heading ("P R O F E S S I O N A L  S U M M A R Y"): 3+ single letters each followed by one space.
+_SPACED_WORD = re.compile(r"(?<![^\s|•·:(])(?:[A-Za-z&] ){2,}[A-Za-z&](?![^\s|•·:),])")
+
+
 def _clean(text: str) -> str:
-    text = text.replace("\x00", "")
+    text = unicodedata.normalize("NFKC", text.replace("\x00", ""))  # NFKC also turns ligatures like "ﬁ" into "fi"
+    text = _SPACED_WORD.sub(lambda m: m.group(0).replace(" ", ""), text)
     text = re.sub(r"[ \t]+", " ", text)
     text = re.sub(r"\n\s*\n+", "\n\n", text)
     return text.strip()

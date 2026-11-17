@@ -6,6 +6,7 @@ const COLUMNS = [
   ["Missing Deal-Breakers", (r) => r.failed_deal_breakers?.join("; ")],
   ["Deal-Breakers To Check", (r) => r.unverified_deal_breakers?.join("; ")],
   ["Missing Must-Haves", (r) => r.failed_must_haves?.join("; ")],
+  ["Overqualified", (r) => r.overqualified],
   ["Skills (/10)", (r) => r.breakdown?.skills.rating],
   ["Experience (/10)", (r) => r.breakdown?.experience.rating],
   ["Education (/10)", (r) => r.breakdown?.education.rating],

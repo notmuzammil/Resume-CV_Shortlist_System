@@ -15,7 +15,8 @@ from . import config
 logger = logging.getLogger(__name__)
 
 MAX_JD_CHARS = 8000
-MAX_RESUME_CHARS = 12000
+# ~6,000 tokens: long 3-4 page CVs are read in full and still fit a 16k context with the JD and the answer
+MAX_RESUME_CHARS = 24000
 
 CRITERIA = ["skills", "experience", "education", "fit"]
 DEFAULT_WEIGHTS = {"skills": 40, "experience": 30, "education": 15, "fit": 15}
@@ -58,9 +59,11 @@ JD_PROMPT = """Analyse this job description so that every candidate can be scree
    Base the weights on what the JD emphasises. For example, an entry-level role weighs education more,
    a senior role weighs experience more, and a licensed role (doctor, CA, pilot) weighs education/certifications more.
 
-2. Minimum experience: if the JD states a minimum number of years of experience, put the exact number in
-   "min_experience_years" and describe it in "experience_requirement" (e.g. "4+ years of accounting experience").
-   Otherwise use null for both. Do not include experience years in "must_haves" (experience will be evaluated separately).
+2. Experience: if the JD states a minimum amount of experience, put it in years in "min_experience_years" (6 months = 0.5)
+   and describe it in "experience_requirement" (e.g. "4+ years of accounting experience"). Otherwise use null for both.
+   If the JD gives an upper limit or a range (e.g. "0-6 months experience" -> 0.5, "2-4 years" -> 4, "fresh graduate" -> 1),
+   put that upper limit in "max_experience_years"; otherwise null. Do not include experience years in "must_haves"
+   (experience will be evaluated separately).
 
 3. List MUST-HAVE requirements. HR can mark a must-have as a deal-breaker that rejects every candidate missing it,
    so keep them few, broad and checkable on a CV. A must-have is something a candidate would list on a CV by name: a degree, license,
@@ -98,6 +101,7 @@ Return JSON with exactly these keys:
   "weights": {{"skills": int, "experience": int, "education": int, "fit": int}},
   "weight_reason": "one sentence explaining the weights",
   "min_experience_years": number or null,
+  "max_experience_years": number or null,
   "experience_requirement": "string or null",
   "must_haves": ["string"],
   "deal_breakers": ["copied exactly from must_haves"],
@@ -111,10 +115,12 @@ Return JSON with exactly these keys:
 RESUME_PROMPT = """Today's date is {today}. Evaluate the candidate's resume against the job description with a balanced HR mindset.
 
 First, list every job, internship, or work position in "positions". Copy the dates as YYYY-MM
-(use month 01 when only the year is given) and write "Present" for a current job. Set "relevant" to true
-when the work is in the same profession as the role in this JD and used some of its core skills (for a software
-role: any software development job, frontend, backend or full stack); it does not need to match every requirement.
-Leave out education. Do not calculate total years yourself: the app calculates total years from these dates.
+(use month 01 when only the year is given) and write "Present" for a current job. Set "relevant" to true when the
+job is in the same profession as the role in this JD, even if it did not use every technology the JD lists. For a
+software, full-stack or AI engineering role, EVERY software development job is relevant: backend, frontend, full stack,
+mobile, AI/ML engineering, and software or AI/ML internships. Set it to false only for a different profession (e.g.
+sales, HR, teaching, data entry or data labelling/annotation for someone else's models). Leave out education.
+Do not calculate total years yourself: the app calculates total years from these dates.
 
 Rate the candidate from 0 to 10 on each criterion:
 - skills: job-specific skills, tools, knowledge, and competencies asked in JD
@@ -124,6 +130,11 @@ Rate the candidate from 0 to 10 on each criterion:
 Rating guide: 9-10 fully meets or exceeds; 7-8 meets most; 5-6 partly meets; 2-4 meets little; 0-1 nothing relevant.
 Judge experience and fit against the seniority the role needs: for a senior, lead or manager role, a fresh graduate,
 intern or junior with no comparable responsibility rates 0-3, however many skills they list.
+For an entry-level or junior role (the JD asks for little experience, e.g. "0-6 months" or "fresh graduate"):
+rate experience by how well the candidate meets that level, so a recent graduate with relevant internships and
+hands-on projects rates 6-8; many more years than the role asks for earn no extra credit. Rate fit for this level:
+a senior, lead, manager or executive applying to an entry-level role fits it less well (fit at most 6), and add the
+concern "Overqualified for the role's experience level".
 Soft skills get credit ONLY when backed by concrete achievements or responsibilities on the resume.
 
 Evaluating Requirements & Rules:
@@ -269,6 +280,9 @@ def clean_jd_analysis(data) -> dict:
     min_years = _number(data.get("min_experience_years"))
     if not min_years or min_years <= 0:
         min_years = None
+    max_years = _number(data.get("max_experience_years"))
+    if not max_years or max_years <= 0 or (min_years and max_years < min_years):
+        max_years = None
     must_haves = list(dict.fromkeys(_str_list(data.get("must_haves"))))[:MAX_EDITED_MUST_HAVES]
     return {
         "job_title": _str(data.get("job_title")) or "Untitled role",
@@ -277,6 +291,7 @@ def clean_jd_analysis(data) -> dict:
         "weights": _normalize_weights(data.get("weights")),
         "weight_reason": _str(data.get("weight_reason")) or "",
         "min_experience_years": min_years,
+        "max_experience_years": max_years,
         "experience_requirement": (
             _str(data.get("experience_requirement")) or f"Minimum {min_years:g} years of relevant experience"
         ) if min_years else None,
@@ -435,6 +450,12 @@ def _normalize_resume(data: dict, jd: dict, today: datetime.date, resume_text: s
     failed = [m for m in must_haves if m["met"] is False]
     failed_deal_breakers = [m["requirement"] for m in failed if m["deal_breaker"]]
 
+    category = "Not Suitable" if failed_deal_breakers else categorize(score)
+    overqualified = _overqualified(jd, relevant_years if positions else None)
+    if overqualified and category == "Highly Suitable":
+        # far above the role's level: still shown and scored, but not offered as a top match for this role
+        category = "Suitable"
+
     return {
         "candidate_name": _str(data.get("candidate_name")) or "Unknown",
         "email": _str(data.get("email")),
@@ -444,7 +465,8 @@ def _normalize_resume(data: dict, jd: dict, today: datetime.date, resume_text: s
         "relevant_experience_years": relevant_years if positions else None,
         "positions": [{key: p[key] for key in ("title", "company", "period", "years", "relevant")} for p in positions],
         "score": score,
-        "category": "Not Suitable" if failed_deal_breakers else categorize(score),
+        "category": category,
+        "overqualified": overqualified,
         "failed_must_haves": [m["requirement"] for m in failed],
         "failed_deal_breakers": failed_deal_breakers,
         "unverified_deal_breakers": [m["requirement"] for m in must_haves if m["deal_breaker"] and m["met"] is None],
@@ -500,6 +522,19 @@ def _years(positions: list[dict]) -> float:
     for p in positions:
         months.update(range(p["start"], p["end"] + 1))
     return round(len(months) / 12, 1)
+
+# More than this many years above the JD's upper experience limit counts as overqualified.
+OVERQUALIFIED_MARGIN_YEARS = 3
+
+
+def _overqualified(jd: dict, relevant_years: float | None) -> str | None:
+    """A warning when the candidate's relevant experience is far above the role's stated upper limit."""
+    max_years = jd.get("max_experience_years")
+    if not max_years or relevant_years is None or relevant_years <= max_years + OVERQUALIFIED_MARGIN_YEARS:
+        return None
+    limit = f"{max_years * 12:g} months" if max_years < 1 else f"{max_years:g} years"
+    return f"{relevant_years:g} years of relevant experience for a role asking up to {limit}"
+
 
 def _experience_check(jd: dict, relevant: list[dict], relevant_years: float) -> dict:
     jobs = "; ".join(f"{p['title']} ({p['period']})" for p in relevant)
