@@ -26,6 +26,8 @@ HTPASSWD_FILE = BACKEND_DIR / _htpasswd if _htpasswd else None
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").strip().upper()
 LOG_DIR = BACKEND_DIR / os.getenv("LOG_DIR", "logs").strip()
 LOG_RETENTION_DAYS = int(os.getenv("LOG_RETENTION_DAYS", "30"))
+# keep every finished shortlist as JSON in LOG_DIR/screenings/ (holds candidates' personal data; for review/tuning)
+SAVE_SCREENINGS = os.getenv("SAVE_SCREENINGS", "true").strip().lower() in ("1", "true", "yes")
 
 
 @dataclass(frozen=True)

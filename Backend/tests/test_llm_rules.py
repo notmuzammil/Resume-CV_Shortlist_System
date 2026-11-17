@@ -79,6 +79,19 @@ def test_completed_degree_in_current_year_by_month():
     assert check(CS_REQ, item, SUMIT)["met"] is True
 
 
+def test_mern_named_by_its_parts():
+    resume = "Skills: React, Next.js, Node.js, Express.js, MongoDB, PostgreSQL"
+    item = {"requirement": "Strong foundation in MERN Stack", "met": False, "evidence": "Not mentioned in resume"}
+    result = check("Strong foundation in MERN Stack", item, resume, deal_breaker=False)
+    assert result["met"] is True and "MongoDB, Express, React, Node.js" in result["evidence"]
+
+
+def test_mern_with_a_missing_part_stays_missing():
+    resume = "Skills: Node.js, MongoDB, Laravel, PHP"  # no React, no Express
+    item = {"requirement": "Strong foundation in MERN Stack", "met": False, "evidence": "Not mentioned in resume"}
+    assert check("Strong foundation in MERN Stack", item, resume, deal_breaker=False)["met"] is False
+
+
 def test_education_years_must_have_is_kept():
     import asyncio
 

@@ -226,7 +226,9 @@ async def screen(
                     yield _event("result", data=results[-1])
             yield _event("done")
             failed = sum(r["status"] != "ok" for r in results)
-            logger.info("Screening finished in %.0fs: %d ok, %d failed", time.perf_counter() - start, len(results) - failed, failed)
+            seconds = time.perf_counter() - start
+            logger.info("Screening finished in %.0fs: %d ok, %d failed", seconds, len(results) - failed, failed)
+            _save_screening(jd, analysis, results, chosen_provider, chosen_model, seconds, retry=bool(ids))
         except (asyncio.CancelledError, GeneratorExit):
             logger.warning("Browser disconnected after %d of %d results; stopping the rest", len(results), len(items))
             raise
@@ -235,6 +237,30 @@ async def screen(
                 task.cancel()
 
     return StreamingResponse(stream(), media_type="application/x-ndjson")
+def _save_screening(jd: str, analysis: dict, results: list[dict], provider, model: str, seconds: float, retry: bool) -> None:
+    """Keeps every finished shortlist (JD, how the AI read it, every result) in LOG_DIR/screenings/ for review and tuning."""
+    if not config.SAVE_SCREENINGS:
+        return
+    try:
+        folder = config.LOG_DIR / "screenings"
+        folder.mkdir(parents=True, exist_ok=True)
+        stamp = time.strftime("%Y-%m-%d_%H%M%S")
+        order = sorted(results, key=lambda r: (r["status"] != "ok", -(r.get("score") or 0)))
+        record = {
+            "saved": stamp, "request_id": request_id.get(), "retry": retry, "seconds": round(seconds, 1),
+            "provider": provider.label, "model": model, "job_title": analysis.get("job_title"),
+            "jd_text": jd, "jd_analysis": analysis,
+            "summary": [{"file": r["file_name"], "candidate": r.get("candidate_name"), "score": r.get("score"),
+                         "category": r.get("category") if r["status"] == "ok" else "Error"} for r in order],
+            "results": order,
+        }
+        path = folder / f"{stamp}_{request_id.get()}.json"
+        path.write_text(json.dumps(record, indent=1, ensure_ascii=False), encoding="utf-8")
+        logger.info("Saved this shortlist to %s", path)
+    except Exception:
+        logger.exception("Could not save the shortlist")
+
+
 def _log_analysis(analysis: dict, reviewed: bool = False) -> None:
     logger.info(
         "%s JD: %r, weights %s, min years %s, must-haves %s, deal-breakers %s",

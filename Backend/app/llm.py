@@ -112,8 +112,9 @@ RESUME_PROMPT = """Today's date is {today}. Evaluate the candidate's resume agai
 
 First, list every job, internship, or work position in "positions". Copy the dates as YYYY-MM
 (use month 01 when only the year is given) and write "Present" for a current job. Set "relevant" to true
-when the work is relevant to the role in this JD. Leave out education. Do not calculate total years yourself:
-the app calculates total years from these dates.
+when the work is in the same profession as the role in this JD and used some of its core skills (for a software
+role: any software development job, frontend, backend or full stack); it does not need to match every requirement.
+Leave out education. Do not calculate total years yourself: the app calculates total years from these dates.
 
 Rate the candidate from 0 to 10 on each criterion:
 - skills: job-specific skills, tools, knowledge, and competencies asked in JD
@@ -530,10 +531,37 @@ def _match_must_haves(
             if met is False and _quoted_degree_meets(requirement, evidence, _str(item.get("degree_end")), resume, resume_text, today):
                 met = True
                 evidence = f"{evidence} (the AI marked this missing, but the quoted degree is completed and matches the level and field)"
+        if met is not True:
+            stack = _stack_named(requirement, resume_text)
+            if stack:
+                met, evidence = True, stack
         result.append(
             {"requirement": requirement, "met": met, "evidence": evidence, "deal_breaker": requirement in deal_breakers}
         )
     return result
+
+# Stack acronyms: a CV usually names the parts ("React, Node.js, Express, MongoDB") rather than the acronym.
+STACKS = {
+    "mern": ("MongoDB", "Express", "React", "Node.js"),
+    "mean": ("MongoDB", "Express", "Angular", "Node.js"),
+    "mevn": ("MongoDB", "Express", "Vue", "Node.js"),
+    "lamp": ("Linux", "Apache", "MySQL", "PHP"),
+}
+STACK_PARTS = {
+    "MongoDB": r"\bmongo(db)?\b", "Express": r"\bexpress(\.?js)?\b", "React": r"\breact(\.?js)?\b",
+    "Node.js": r"\bnode(\.?js)?\b", "Angular": r"\bangular(\.?js)?\b", "Vue": r"\bvue(\.?js)?\b",
+    "Linux": r"\blinux\b", "Apache": r"\bapache\b", "MySQL": r"\bmysql\b", "PHP": r"\bphp\b",
+}
+
+
+def _stack_named(requirement: str, resume_text: str) -> str | None:
+    """Evidence text when the requirement names a stack (e.g. MERN) and the resume names every part of it."""
+    low_req, low_resume = requirement.lower(), resume_text.lower()
+    for acronym, parts in STACKS.items():
+        if re.search(rf"\b{acronym}\b", low_req) and all(re.search(STACK_PARTS[p], low_resume) for p in parts):
+            return f"The resume names every part of the {acronym.upper()} stack: {', '.join(parts)}"
+    return None
+
 
 def _check_degree_end(met, evidence, degree_end: str | None, resume_text: str, today: datetime.date):
     finished = _degree_finished(degree_end, resume_text, today)
