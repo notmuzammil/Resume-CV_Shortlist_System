@@ -226,11 +226,15 @@ async def available_models() -> list[dict]:
             return provider.target
         return "local" if any(h in provider.base_url for h in ("://127.0.0.1", "://localhost")) else "api"
 
-    return list(await asyncio.gather(*(describe(p) for p in config.PROVIDERS.values())))
+    ready = await asyncio.gather(*(describe(p) for p in config.PROVIDERS.values()))
+    # methods named in .env but not set up are listed too, so the UI can say what is missing
+    not_set_up = [{"id": p["id"], "label": p["label"], "kind": p["kind"], "models": [], "error": p["reason"],
+                   "configured": False} for p in config.UNAVAILABLE_PROVIDERS]
+    return [{**p, "configured": True} for p in ready] + not_set_up
 
 
 async def resolve_model(provider_id: str, model: str) -> tuple[config.Provider, str]:
-    provider_id = (provider_id or config.DEFAULT_PROVIDER).lower()
+    provider_id = config.provider_id(provider_id) or config.DEFAULT_PROVIDER
     provider = config.PROVIDERS.get(provider_id)
     if provider is None:
         raise ValueError(f"Unknown AI provider '{provider_id}'.")

@@ -78,7 +78,10 @@ def main() -> None:
     check(health["llm_configured"], f"health: {[(p['id'], p['models'], p['error']) for p in health['providers']]}")
     chosen = next((f.split("=", 1)[1] for f in flags if f.startswith("--provider=")), "")
     provider = chosen or health["default"]["provider"] or health["providers"][0]["id"]
-    listed = next((p for p in health["providers"] if p["id"] == provider), None)
+    # "ollama" also matches "ollama-colab" / "ollama-local" (one id per target); the first listed is the default one
+    listed = next((p for p in health["providers"] if p["id"] == provider), None) or next(
+        (p for p in health["providers"] if p["id"].startswith(f"{provider}-") and p["models"]), None)
+    provider = listed["id"] if listed else provider
     if not check(bool(listed and listed["models"]), f"provider {provider!r} is reachable and has models"):
         finish()
     model = health["default"]["model"] if not chosen and health["default"]["model"] else listed["models"][0]

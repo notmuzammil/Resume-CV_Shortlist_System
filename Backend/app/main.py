@@ -24,11 +24,8 @@ for p in config.PROVIDERS.values():
         p.id, p.label, p.base_url, ",".join(p.models) or "asked from the server", p.fallback_model or "none",
         p.concurrency, p.timeout, "set" if p.api_key else "none", p.stream,
     )
-for name in config.SKIPPED_PROVIDERS:
-    logger.warning(
-        "Provider %s is left out: in Backend/.env set %s_BASE_URL (and %s_API_KEY if it needs one), or %s_TARGET "
-        "with %s_LOCAL_HOST / %s_COLAB_URL", name, name, name, name, name, name,
-    )
+for p in config.UNAVAILABLE_PROVIDERS:
+    logger.warning("Provider %s is not set up: %s", p["label"], p["reason"])
 if not config.llm_configured():
     logger.error("No AI provider is configured: set LLM_PROVIDERS and each provider's settings in Backend/.env")
 

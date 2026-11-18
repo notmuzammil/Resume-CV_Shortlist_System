@@ -68,52 +68,76 @@ def _host_url(host: str) -> str:
     return url if url.endswith("/v1") else f"{url}/v1"
 
 
-def _load_providers() -> tuple[dict[str, Provider], list[str]]:
+def _load_providers() -> tuple[dict[str, Provider], list[dict], dict[str, str]]:
+    """Providers that can be used, the ones left out (shown in the UI as not set up) and id aliases.
+
+    An Ollama-style provider with {NAME}_TARGET offers every target that has a URL, each as its own
+    provider ("ollama-local", "ollama-colab"), so the UI can switch between them; {NAME}_TARGET picks the
+    default one, and the plain id ("ollama") stays an alias for it.
+    """
     names = [n.strip().upper() for n in os.getenv("LLM_PROVIDERS", "").split(",") if n.strip()]
     if not names:
         names = ["LLM"]
-    providers, skipped = {}, []
+    providers, unavailable, aliases = {}, [], {}
     for name in names:
         def get(key: str, default: str = "") -> str:
             return os.getenv(f"{name}_{key}", default).strip()
 
+        base_id = "default" if name == "LLM" else name.lower()
+        base_label = get("LABEL", "AI model" if name == "LLM" else name.title())
+        api_key = get("API_KEY")
         target = get("TARGET").lower()
         if target:
             if target not in TARGETS:
                 raise SystemExit(f"{name}_TARGET={target} is not valid: use {' or '.join(TARGETS)}")
-            base_url = _host_url(get(f"{target.upper()}_URL") or get(f"{target.upper()}_HOST"))
+            # the chosen target first, so it is listed first and is the default
+            choices = [(t, _host_url(get(f"{t.upper()}_URL") or get(f"{t.upper()}_HOST")))
+                       for t in dict.fromkeys([target, *TARGETS])]
         else:
-            base_url = get("BASE_URL") or _host_url(get("HOST"))
-        api_key = get("API_KEY")
-        if not base_url or "xxxx" in api_key:
-            skipped.append(name)
-            continue
-        provider_id = "default" if name == "LLM" else name.lower()
-        model = get("MODEL")
-        default_label = "AI model" if name == "LLM" else name.title()
-        if target:
-            default_label = f"{default_label} ({TARGETS[target]})"
-        providers[provider_id] = Provider(
-            id=provider_id,
-            label=get("LABEL", default_label),
-            base_url=base_url,
-            api_key=api_key,
-            models=tuple(m.strip() for m in get("MODELS", model).split(",") if m.strip()),
-            fallback_model=get("FALLBACK_MODEL"),
-            reasoning_effort=get("REASONING_EFFORT", LLM_REASONING_EFFORT),
-            timeout=int(get("TIMEOUT", str(LLM_TIMEOUT))),
-            concurrency=int(get("CONCURRENCY", str(LLM_CONCURRENCY))),
-            context_length=int(get("CONTEXT_LENGTH", "0")),
-            json_mode=_truthy(get("JSON_MODE", "false")),
-            # a Colab worker is always behind a Cloudflare tunnel, so it streams unless told otherwise
-            stream=_truthy(get("STREAM", "true" if target == "colab" else "false")),
-            target=target,
-        )
-    return providers, skipped
+            choices = [("", get("BASE_URL") or _host_url(get("HOST")))]
+        for t, base_url in choices:
+            if "xxxx" in base_url:  # still the .env.example placeholder
+                base_url = ""
+            provider_id = f"{base_id}-{t}" if t else base_id
+            label = f"{base_label.split(' (')[0]} ({TARGETS[t]})" if t else base_label
+            if not base_url or "xxxx" in api_key:
+                reason = "API key not set in Backend/.env" if base_url else (
+                    f"Set {name}_{t.upper()}_URL in Backend/.env" if t == "colab" else
+                    f"Set {name}_{t.upper()}_HOST in Backend/.env" if t else f"Set {name}_BASE_URL in Backend/.env")
+                unavailable.append({"id": provider_id, "name": name, "label": label, "kind": t or "api", "reason": reason})
+                continue
+            if t == target:
+                aliases[base_id] = provider_id
+            providers[provider_id] = Provider(
+                id=provider_id,
+                label=label,
+                base_url=base_url,
+                api_key=api_key,
+                models=tuple(m.strip() for m in get("MODELS", get("MODEL")).split(",") if m.strip()),
+                fallback_model=get("FALLBACK_MODEL"),
+                reasoning_effort=get("REASONING_EFFORT", LLM_REASONING_EFFORT),
+                timeout=int(get("TIMEOUT", str(LLM_TIMEOUT))),
+                concurrency=int(get("CONCURRENCY", str(LLM_CONCURRENCY))),
+                context_length=int(get("CONTEXT_LENGTH", "0")),
+                json_mode=_truthy(get("JSON_MODE", "false")),
+                # a Colab worker is always behind a Cloudflare tunnel, so it streams unless told otherwise
+                stream=_truthy(get("STREAM", "true" if t == "colab" else "false")),
+                target=t,
+            )
+    return providers, unavailable, aliases
 
 
-PROVIDERS, SKIPPED_PROVIDERS = _load_providers()
-DEFAULT_PROVIDER = os.getenv("LLM_DEFAULT_PROVIDER", "").strip().lower() or next(iter(PROVIDERS), "")
+PROVIDERS, UNAVAILABLE_PROVIDERS, PROVIDER_ALIASES = _load_providers()
+SKIPPED_PROVIDERS = [p["label"] for p in UNAVAILABLE_PROVIDERS]
+
+
+def provider_id(value: str) -> str:
+    """The provider id for a name or id from .env or a request ("OLLAMA" -> the default target's id)."""
+    value = (value or "").strip().lower()
+    return PROVIDER_ALIASES.get(value, value)
+
+
+DEFAULT_PROVIDER = provider_id(os.getenv("LLM_DEFAULT_PROVIDER", "")) or next(iter(PROVIDERS), "")
 DEFAULT_MODEL = os.getenv("LLM_DEFAULT_MODEL", "").strip()
 
 
