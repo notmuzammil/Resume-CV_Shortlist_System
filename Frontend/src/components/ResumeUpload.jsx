@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { fileExt } from "./JdInput.jsx";
+import { UploadIcon, fileExt, fileSize } from "./JdInput.jsx";
 
 const ALLOWED = [".pdf", ".docx", ".txt"];
 
@@ -27,15 +27,23 @@ export default function ResumeUpload({ files, onChange, maxFiles, disabled }) {
   return (
     <section className="card">
       <div className="card-header">
-        <h2>2. Resumes</h2>
-        <span className="muted">
+        <div className="card-title">
+          <span className="card-icon" aria-hidden="true">
+            <PeopleIcon />
+          </span>
+          <div>
+            <h3>Resumes</h3>
+            <span className="muted small">The candidates to screen</span>
+          </div>
+        </div>
+        <span className={`count-pill${files.length ? " filled" : ""}`}>
           {files.length} / {maxFiles}
         </span>
       </div>
 
       <button
         type="button"
-        className={`dropzone${dragging ? " dragging" : ""}`}
+        className={`dropzone${dragging ? " dragging" : ""}${files.length ? " compact" : ""}`}
         onClick={() => inputRef.current?.click()}
         onDragOver={(e) => {
           e.preventDefault();
@@ -49,7 +57,8 @@ export default function ResumeUpload({ files, onChange, maxFiles, disabled }) {
         }}
         disabled={disabled || files.length >= maxFiles}
       >
-        <strong>Drag &amp; drop resumes here, or click to browse</strong>
+        <UploadIcon />
+        <strong>{files.length ? "Add more resumes" : "Drop resumes here, or click to browse"}</strong>
         <span>PDF, DOCX or TXT, up to {maxFiles} files</span>
       </button>
 
@@ -74,15 +83,17 @@ export default function ResumeUpload({ files, onChange, maxFiles, disabled }) {
               <li key={`${file.name}:${file.size}`} className="file-row">
                 <span className="file-icon">{fileExt(file.name)}</span>
                 <span className="file-name">{file.name}</span>
-                <span className="muted small">{(file.size / 1024).toFixed(0)} KB</span>
+                <span className="muted small">{fileSize(file.size)}</span>
                 <button
                   type="button"
-                  className="link-btn"
+                  className="icon-btn"
                   onClick={() => onChange(files.filter((_, i) => i !== index))}
                   disabled={disabled}
                   aria-label={`Remove ${file.name}`}
                 >
-                  ✕
+                  <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12">
+                    <path d="M3 3 L9 9 M9 3 L3 9" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+                  </svg>
                 </button>
               </li>
             ))}
@@ -93,5 +104,15 @@ export default function ResumeUpload({ files, onChange, maxFiles, disabled }) {
         </>
       )}
     </section>
+  );
+}
+
+function PeopleIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+      <circle cx="9" cy="8" r="3.2" stroke="currentColor" strokeWidth="1.7" />
+      <path d="M3.5 19c.6-3 2.8-4.8 5.5-4.8s4.9 1.8 5.5 4.8" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+      <path d="M15.5 5.2a3 3 0 0 1 0 5.6M17.5 14.6c1.6.6 2.7 2.1 3 4.4" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+    </svg>
   );
 }
