@@ -13,10 +13,7 @@ export default function JdInput({ mode, onModeChange, file, onFileChange, text, 
           <span className="card-icon" aria-hidden="true">
             <DocIcon />
           </span>
-          <div>
-            <h3>Job description</h3>
-            <span className="muted small">The role you are hiring for</span>
-          </div>
+          <h3>Job description</h3>
         </div>
         <div className="segmented" role="tablist" aria-label="How to add the job description">
           <button
@@ -73,7 +70,7 @@ export default function JdInput({ mode, onModeChange, file, onFileChange, text, 
             disabled={disabled}
           >
             <UploadIcon />
-            <strong>Drop the JD here, or click to choose</strong>
+            <strong>Drop the JD or click to choose</strong>
             <span>PDF, DOCX or TXT</span>
           </button>
         )
@@ -81,11 +78,11 @@ export default function JdInput({ mode, onModeChange, file, onFileChange, text, 
         <>
           <textarea
             className="text-input jd-textarea"
-            placeholder="Paste the job description here: role, responsibilities, required skills, experience…"
+            placeholder="Paste the job description here"
             value={text}
             onChange={(e) => onTextChange(e.target.value)}
             disabled={disabled}
-            rows={9}
+            rows={7}
             aria-label="Job description text"
           />
           {text.trim().length > 0 && text.trim().length < 50 && (
@@ -120,7 +117,7 @@ export function fileSize(bytes) {
 
 export function UploadIcon() {
   return (
-    <svg className="drop-icon" aria-hidden="true" width="34" height="34" viewBox="0 0 24 24" fill="none">
+    <svg className="drop-icon" aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none">
       <path d="M12 15V4m0 0L7.5 8.5M12 4l4.5 4.5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
       <path d="M4 14v3.5A2.5 2.5 0 0 0 6.5 20h11a2.5 2.5 0 0 0 2.5-2.5V14" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
     </svg>
@@ -129,7 +126,7 @@ export function UploadIcon() {
 
 function DocIcon() {
   return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
       <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" />
       <path d="M14 3v5h5M9 13h6M9 17h4" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
     </svg>

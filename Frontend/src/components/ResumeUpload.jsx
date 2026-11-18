@@ -31,10 +31,7 @@ export default function ResumeUpload({ files, onChange, maxFiles, disabled }) {
           <span className="card-icon" aria-hidden="true">
             <PeopleIcon />
           </span>
-          <div>
-            <h3>Resumes</h3>
-            <span className="muted small">The candidates to screen</span>
-          </div>
+          <h3>Resumes</h3>
         </div>
         <span className={`count-pill${files.length ? " filled" : ""}`}>
           {files.length} / {maxFiles}
@@ -58,8 +55,8 @@ export default function ResumeUpload({ files, onChange, maxFiles, disabled }) {
         disabled={disabled || files.length >= maxFiles}
       >
         <UploadIcon />
-        <strong>{files.length ? "Add more resumes" : "Drop resumes here, or click to browse"}</strong>
-        <span>PDF, DOCX or TXT, up to {maxFiles} files</span>
+        <strong>{files.length ? "Add more" : "Drop resumes or click to browse"}</strong>
+        <span>PDF, DOCX or TXT · up to {maxFiles}</span>
       </button>
 
       <input
@@ -109,7 +106,7 @@ export default function ResumeUpload({ files, onChange, maxFiles, disabled }) {
 
 function PeopleIcon() {
   return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
       <circle cx="9" cy="8" r="3.2" stroke="currentColor" strokeWidth="1.7" />
       <path d="M3.5 19c.6-3 2.8-4.8 5.5-4.8s4.9 1.8 5.5 4.8" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
       <path d="M15.5 5.2a3 3 0 0 1 0 5.6M17.5 14.6c1.6.6 2.7 2.1 3 4.4" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />

@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { analyzeJd, getHealth, screenResumes } from "./api.js";
+import { sortResults } from "./categories.js";
+import { downloadCsv } from "./export.js";
 import JdInput from "./components/JdInput.jsx";
 import JdSummary from "./components/JdSummary.jsx";
 import ModelSelect, { initialModel } from "./components/ModelSelect.jsx";
@@ -8,7 +10,7 @@ import Results from "./components/Results.jsx";
 
 const LOGO_LIGHT = `${import.meta.env.BASE_URL}brand/logo-light.png`;
 
-const STEPS = [
+const TABS = [
   { id: "setup", label: "Job and resumes" },
   { id: "requirements", label: "Requirements" },
   { id: "shortlist", label: "Shortlist" },
@@ -30,6 +32,7 @@ export default function App() {
   const [analyzing, setAnalyzing] = useState(false);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState("");
+  const tabRefs = useRef({});
 
   const loadHealth = useCallback(async () => {
     setRefreshing(true);
@@ -58,11 +61,6 @@ export default function App() {
   const hasJd = jdMode === "file" ? !!jdFile : jdText.trim().length >= 50;
   const busy = analyzing || running;
   const reviewing = !!jdAnalysis && !results.length && !running;
-  const available = {
-    setup: true,
-    requirements: !!jdAnalysis || analyzing,
-    shortlist: results.length > 0 || running,
-  };
   const done = {
     setup: !!jdAnalysis,
     requirements: results.length > 0 || running,
@@ -163,90 +161,168 @@ export default function App() {
     setTab("requirements");
   }
 
-  const meta = jdAnalysis
-    ? [jdAnalysis.department, jdAnalysis.seniority, jdAnalysis.experience_requirement].filter(Boolean).join(" · ")
-    : "";
+  // arrow keys move between tabs (WAI-ARIA tabs pattern)
+  function onTabKey(e) {
+    const i = TABS.findIndex((t) => t.id === tab);
+    const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: TABS.length - 1 }[e.key];
+    if (next === undefined) return;
+    e.preventDefault();
+    const id = TABS[(next + TABS.length) % TABS.length].id;
+    setTab(id);
+    tabRefs.current[id]?.focus();
+  }
+
+  const goTo = (id) => () => setTab(id);
+  const resumeWord = `${resumes.length} resume${resumes.length === 1 ? "" : "s"}`;
+
+  const panel = {
+    setup: {
+      title: "Job and resumes",
+      hint: !hasJd
+        ? `Add a job description and up to ${maxResumes} resumes (PDF, DOCX or TXT).`
+        : jdAnalysis
+          ? "The job description is read. Next, check the requirements."
+          : !llm
+            ? "No AI method is online. Pick one from the menu at the top right."
+            : "The AI reads the job description first, so you can check it before screening.",
+      actions: jdAnalysis ? (
+        <button type="button" className="btn primary" onClick={goTo("requirements")}>
+          Next: requirements
+        </button>
+      ) : (
+        <button type="button" className="btn primary" onClick={handleAnalyze} disabled={!llm || !hasJd || busy}>
+          {analyzing ? "Reading…" : "Read job description"}
+        </button>
+      ),
+    },
+    requirements: {
+      title: "Requirements",
+      hint: analyzing
+        ? "Reading the job description…"
+        : !jdAnalysis
+          ? ""
+          : !reviewing
+            ? "These requirements were used for the current shortlist."
+            : resumes.length
+              ? `Check what the AI read, then screen the ${resumeWord}.`
+              : "Check what the AI read. Add resumes in Job and resumes to screen them.",
+      actions: reviewing ? (
+        <button type="button" className="btn accent" onClick={handleScreen} disabled={!llm || !resumes.length || busy}>
+          Shortlist {resumeWord}
+        </button>
+      ) : jdAnalysis && !analyzing ? (
+        <button type="button" className="btn secondary" onClick={editRequirements} disabled={running}>
+          Edit requirements
+        </button>
+      ) : null,
+    },
+    shortlist: {
+      title: "Shortlist",
+      hint: running
+        ? `Screening ${progress.done} of ${progress.total}…`
+        : results.length
+          ? "Click a candidate to see the evidence behind the score."
+          : "",
+      actions: (
+        <>
+          {retryable.length > 0 && (
+            <button type="button" className="btn secondary" onClick={handleRetry} disabled={running}>
+              Retry {retryable.length} failed
+            </button>
+          )}
+          {(results.length > 0 || running) && (
+            <>
+              <button type="button" className="btn secondary" onClick={editRequirements} disabled={running}>
+                Edit requirements
+              </button>
+              <button
+                type="button"
+                className="btn primary"
+                onClick={() => downloadCsv(sortResults(results))}
+                disabled={running || !results.length}
+              >
+                Export CSV
+              </button>
+            </>
+          )}
+        </>
+      ),
+    },
+  }[tab];
 
   return (
     <div className="app">
-      <header className="hero">
-        {/* decoration is clipped on its own layer, so the AI method menu can open over the page */}
-        <div className="hero-bg" aria-hidden="true">
-          <svg className="hero-wave" viewBox="0 0 1440 48" preserveAspectRatio="none">
-            <path d="M0 48 L0 30 C 420 56, 860 0, 1440 22 L1440 48 Z" />
-          </svg>
-        </div>
-        <div className="hero-inner">
-          <div className="hero-bar">
-            <div className="brand">
-              <img src={LOGO_LIGHT} alt="Sapphire Consulting Services" width="203" height="51" />
-              <span className="brand-divider" aria-hidden="true" />
-              <span className="brand-app">AI Resume Screening</span>
-            </div>
-            {health?.status === "ok" && health.providers?.length ? (
-              <ModelSelect
-                providers={health.providers}
-                value={llm}
-                onChange={setLlm}
-                disabled={busy}
-                onRefresh={loadHealth}
-                refreshing={refreshing}
-              />
-            ) : (
-              <StatusPill health={health} />
-            )}
+      <header className="topbar">
+        <div className="bar-inner">
+          <div className="brand">
+            <img src={LOGO_LIGHT} alt="Sapphire Consulting Services" width="203" height="51" />
+            <span className="brand-divider" aria-hidden="true" />
+            <span className="brand-app">AI Resume Screening</span>
           </div>
-          <div className="hero-title">
-            <h1>{jdAnalysis?.job_title || "Find the right candidates, faster"}</h1>
-            <p>
-              {meta ||
-                `Add a job description and up to ${maxResumes} resumes. The AI reads every word, checks the must-haves and ranks each candidate with the evidence behind it.`}
-            </p>
-          </div>
+          {health?.status === "ok" && health.providers?.length ? (
+            <ModelSelect
+              providers={health.providers}
+              value={llm}
+              onChange={setLlm}
+              disabled={busy}
+              onRefresh={loadHealth}
+              refreshing={refreshing}
+            />
+          ) : (
+            <StatusPill health={health} />
+          )}
         </div>
       </header>
 
-      <main className="content">
-        <nav className="steps" aria-label="Steps">
-          {STEPS.map((step, i) => (
-            <button
-              key={step.id}
-              type="button"
-              className={`step${tab === step.id ? " active" : ""}${done[step.id] && tab !== step.id ? " done" : ""}`}
-              aria-current={tab === step.id ? "step" : undefined}
-              onClick={() => setTab(step.id)}
-              disabled={!available[step.id]}
-            >
-              <span className="step-mark" aria-hidden="true">
-                {done[step.id] && tab !== step.id ? <CheckIcon /> : i + 1}
-              </span>
-              {step.label}
-            </button>
-          ))}
-        </nav>
+      <nav className="tabbar" aria-label="Steps">
+        <div className="bar-inner">
+          <div className="tabs" role="tablist" aria-label="Steps" onKeyDown={onTabKey}>
+            {TABS.map((t, i) => (
+              <button
+                key={t.id}
+                ref={(el) => (tabRefs.current[t.id] = el)}
+                type="button"
+                role="tab"
+                id={`tab-${t.id}`}
+                aria-selected={tab === t.id}
+                aria-controls="panel"
+                tabIndex={tab === t.id ? 0 : -1}
+                className={`tab${tab === t.id ? " active" : ""}`}
+                onClick={() => setTab(t.id)}
+              >
+                <span className={`tab-mark${done[t.id] ? " done" : ""}`} aria-hidden="true">
+                  {done[t.id] ? <CheckIcon /> : i + 1}
+                </span>
+                {t.label}
+              </button>
+            ))}
+          </div>
+          {jdAnalysis && (
+            <span className="job-chip" title={jdAnalysis.job_title}>
+              {jdAnalysis.job_title}
+            </span>
+          )}
+        </div>
+      </nav>
 
+      <main className="content">
         {error && (
           <div className="alert" role="alert">
-            <strong>Something went wrong.</strong> {error}
-          </div>
-        )}
-        {health?.status === "ok" && !llm && (
-          <div className="alert alert-warn">
-            <strong>No AI method is online.</strong> Open the AI method menu at the top right to see what each one
-            needs, then press "Check again".
+            {error}
           </div>
         )}
 
-        {tab === "setup" && (
-          <section className="tab-panel" aria-labelledby="setup-title">
-            <div className="panel-intro">
-              <h2 id="setup-title">Job and resumes</h2>
-              <p>
-                Start with the job description, then add the resumes to screen. PDF, DOCX and TXT are read in full,
-                including multi-column and letter-spaced layouts. Scanned image-only PDFs cannot be read.
-              </p>
+        <section id="panel" role="tabpanel" aria-labelledby={`tab-${tab}`} className="panel">
+          <div className="panel-head">
+            <div>
+              <h1>{panel.title}</h1>
+              {panel.hint && <p>{panel.hint}</p>}
             </div>
-            <div className="inputs">
+            {panel.actions && <div className="panel-actions">{panel.actions}</div>}
+          </div>
+
+          {tab === "setup" && (
+            <div className="grid-2">
               <JdInput
                 mode={jdMode}
                 onModeChange={setJdMode}
@@ -258,113 +334,65 @@ export default function App() {
               />
               <ResumeUpload files={resumes} onChange={setResumes} maxFiles={maxResumes} disabled={running} />
             </div>
-            <div className="action-bar">
-              <div className="action-hint">
-                {!hasJd
-                  ? "Add a job description to continue."
-                  : jdAnalysis
-                    ? "The job description has been read. Check the requirements next."
-                    : "The AI drafts the must-haves first, so you can check them before any resume is scored."}
-              </div>
-              {jdAnalysis ? (
-                <button type="button" className="btn primary" onClick={() => setTab("requirements")}>
-                  Continue to requirements
-                </button>
-              ) : (
-                <button type="button" className="btn primary" onClick={handleAnalyze} disabled={!llm || !hasJd || busy}>
-                  {analyzing ? "Reading job description…" : "Read job description"}
-                </button>
-              )}
-            </div>
-          </section>
-        )}
+          )}
 
-        {tab === "requirements" && (
-          <section className="tab-panel" aria-labelledby="req-title">
-            <div className="panel-intro">
-              <h2 id="req-title">Requirements</h2>
-              <p>
-                {reviewing
-                  ? "This is how the AI understood the job. Fix anything it got wrong before screening: every score follows these requirements."
-                  : analyzing
-                    ? "The AI is reading the job description…"
-                    : "The requirements used for the current shortlist. To change them, edit and screen again."}
-              </p>
-            </div>
-            {analyzing && <Loading text="Reading the job description and drafting the must-haves…" />}
-            {jdAnalysis && <JdSummary analysis={jdAnalysis} editable={reviewing} onChange={setJdAnalysis} />}
-            {jdAnalysis && (
-              <div className="action-bar">
-                <div className="action-hint">
-                  {!reviewing ? (
-                    "Editing clears the current shortlist."
-                  ) : resumes.length ? (
-                    `${resumes.length} resume${resumes.length === 1 ? "" : "s"} ready to screen against these requirements.`
-                  ) : (
-                    <>
-                      No resumes yet.{" "}
-                      <button type="button" className="link-btn" onClick={() => setTab("setup")}>
-                        Add resumes
-                      </button>
-                    </>
-                  )}
-                </div>
-                {reviewing ? (
-                  <button
-                    type="button"
-                    className="btn accent"
-                    onClick={handleScreen}
-                    disabled={!llm || !resumes.length || busy}
-                  >
-                    Shortlist {resumes.length || ""} candidate{resumes.length === 1 ? "" : "s"}
+          {tab === "requirements" &&
+            (analyzing ? (
+              <Loading text="Reading the job description…" />
+            ) : jdAnalysis ? (
+              <JdSummary analysis={jdAnalysis} editable={reviewing} onChange={setJdAnalysis} />
+            ) : (
+              <Empty
+                title="No job description read yet"
+                text="Add one in Job and resumes and press Read job description."
+                action={
+                  <button type="button" className="btn secondary" onClick={goTo("setup")}>
+                    Go to Job and resumes
                   </button>
-                ) : (
-                  <button type="button" className="btn secondary" onClick={editRequirements} disabled={running}>
-                    Edit requirements
-                  </button>
-                )}
-              </div>
-            )}
-          </section>
-        )}
+                }
+              />
+            ))}
 
-        {tab === "shortlist" && (
-          <section className="tab-panel" aria-labelledby="shortlist-title">
-            <div className="panel-intro panel-intro-row">
-              <div>
-                <h2 id="shortlist-title">Shortlist</h2>
-                <p>
-                  Ranked by category, then candidates at the role's level before overqualified ones, then by score.
-                  Open a candidate to see the evidence for every must-have.
-                </p>
-              </div>
-              <button type="button" className="btn secondary" onClick={editRequirements} disabled={running}>
-                Edit requirements
-              </button>
-            </div>
-            <Results
-              results={results}
-              running={running}
-              progress={progress}
-              timing={timing}
-              retryCount={retryable.length}
-              onRetry={handleRetry}
-            />
-          </section>
-        )}
+          {tab === "shortlist" &&
+            (results.length || running ? (
+              <Results results={results} running={running} progress={progress} timing={timing} />
+            ) : (
+              <Empty
+                title="No shortlist yet"
+                text={jdAnalysis ? "Check the requirements, then press Shortlist." : "Start with the job description and resumes."}
+                action={
+                  <button type="button" className="btn secondary" onClick={goTo(jdAnalysis ? "requirements" : "setup")}>
+                    {jdAnalysis ? "Go to Requirements" : "Go to Job and resumes"}
+                  </button>
+                }
+              />
+            ))}
+        </section>
       </main>
 
       <footer className="footer">
-        <span>AI Resume Screening · Sapphire Consulting Services</span>
-        <span>The AI gives a first ranking. Read the top candidates' CVs before deciding.</span>
+        <div className="bar-inner">
+          <span>Sapphire Consulting Services</span>
+          <span>AI gives a first ranking. Read the top CVs before deciding.</span>
+        </div>
       </footer>
+    </div>
+  );
+}
+
+function Empty({ title, text, action }) {
+  return (
+    <div className="card empty">
+      <strong>{title}</strong>
+      <p>{text}</p>
+      {action}
     </div>
   );
 }
 
 function Loading({ text }) {
   return (
-    <div className="loading">
+    <div className="card loading">
       <span className="spinner" aria-hidden="true" />
       {text}
     </div>
@@ -373,8 +401,8 @@ function Loading({ text }) {
 
 function CheckIcon() {
   return (
-    <svg width="12" height="12" viewBox="0 0 12 12">
-      <path d="M2.5 6.2 L5 8.5 L9.5 3.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    <svg width="10" height="10" viewBox="0 0 12 12">
+      <path d="M2.5 6.2 L5 8.5 L9.5 3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
     </svg>
   );
 }

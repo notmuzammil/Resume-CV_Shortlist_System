@@ -20,3 +20,13 @@ export function categoryRank(result) {
   if (result.status !== "ok") return CATEGORIES.length;
   return CATEGORIES.findIndex((c) => c.name === result.category);
 }
+
+// the shortlist order: category, then candidates at the role's level before overqualified ones, then score
+export function sortResults(results) {
+  return [...results].sort(
+    (a, b) =>
+      categoryRank(a) - categoryRank(b) ||
+      Number(!!a.overqualified) - Number(!!b.overqualified) ||
+      (b.score ?? -1) - (a.score ?? -1)
+  );
+}

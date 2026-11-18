@@ -11,15 +11,13 @@ export default function JdSummary({ analysis, editable = false, onChange }) {
     <div className="req-grid">
       <section className="card">
         <div className="card-header">
-          <div>
+          <div className="card-heading">
             <h3>{analysis.job_title}</h3>
-            {meta && <span className="muted small">{meta}</span>}
+            {meta && <span className="card-sub">{meta}</span>}
           </div>
-          <span className={`status-tag ${editable ? "setup" : "on"}`}>{editable ? "Check before screening" : "In use"}</span>
         </div>
 
         <h4>Scoring weights</h4>
-        <p className="muted small">How much each part counts towards the score.</p>
         <div className="weights">
           {CRITERIA.map(({ key, label }) => (
             <div key={key} className="breakdown-item">
@@ -51,11 +49,11 @@ export default function JdSummary({ analysis, editable = false, onChange }) {
 
       <section className="card">
         <div className="card-header">
-          <div>
+          <div className="card-heading">
             <h3>Must-haves</h3>
-            <span className="muted small">
-              {dealBreakers.length} deal-breaker{dealBreakers.length === 1 ? "" : "s"} · {analysis.must_haves.length} must-have
-              {analysis.must_haves.length === 1 ? "" : "s"}
+            <span className="card-sub">
+              {analysis.must_haves.length} must-have{analysis.must_haves.length === 1 ? "" : "s"} · {dealBreakers.length}{" "}
+              deal-breaker{dealBreakers.length === 1 ? "" : "s"}
             </span>
           </div>
         </div>
@@ -63,11 +61,6 @@ export default function JdSummary({ analysis, editable = false, onChange }) {
           <MustHaveEditor analysis={analysis} onChange={onChange} />
         ) : mustHaves.length ? (
           <>
-            <p className="muted small">
-              {dealBreakers.length
-                ? "Missing a deal-breaker makes a candidate Not Suitable. Other missing must-haves are shown as warnings."
-                : "Missing must-haves are shown as warnings. The category follows the score."}
-            </p>
             <ul className="req-list">
               {mustHaves.map((m) => (
                 <li key={m}>
@@ -128,10 +121,8 @@ function MustHaveEditor({ analysis, onChange }) {
 
   return (
     <>
-      <p className="muted small">
-        Fix the wording, remove what does not matter or add what is missing. A missing must-have is a warning; a
-        missing <strong>deal-breaker</strong> makes the candidate Not Suitable whatever the score. The AI ticks a
-        required degree or license: untick it if the role can do without.
+      <p className="hint">
+        A missing must-have is a warning. A missing <strong>deal-breaker</strong> makes the candidate Not Suitable.
       </p>
 
       <div className="years-grid">
@@ -147,7 +138,7 @@ function MustHaveEditor({ analysis, onChange }) {
             onChange={(e) => setYears(e.target.value)}
           />
         </label>
-        <label className="field" title="Candidates with more than 3 years above this are flagged Overqualified">
+        <label className="field" title="More than 3 years above this is flagged Overqualified and capped at Suitable">
           <span>Maximum years (role level)</span>
           <input
             type="number"
@@ -160,8 +151,6 @@ function MustHaveEditor({ analysis, onChange }) {
           />
         </label>
       </div>
-      <p className="muted small">More than 3 years above the maximum is flagged Overqualified and capped at Suitable.</p>
-
       <ul className="edit-list">
         {items.map((item, i) => (
           <li key={i} className={`edit-row${dealBreakers.includes(item) ? " is-deal-breaker" : ""}`}>
