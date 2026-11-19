@@ -590,6 +590,8 @@ def _match_must_haves(
             if met is False and _quoted_degree_meets(requirement, evidence, _str(item.get("degree_end")), resume, resume_text, today):
                 met = True
                 evidence = f"{evidence} (the AI marked this missing, but the quoted degree is completed and matches the level and field)"
+        if DEGREE_PATTERN.search(requirement):
+            met, evidence = _higher_degree_meets(requirement, met, evidence, resume_text, today)
         if met is not True:
             stack = _stack_named(requirement, resume_text) or _alternative_named(requirement, resume_text)
             if stack:
@@ -648,6 +650,12 @@ def _alternative_named(requirement: str, resume_text: str) -> str | None:
 
 
 def _check_degree_end(met, evidence, degree_end: str | None, resume_text: str, today: datetime.date):
+    state, shown = _unfinished_state(degree_end, evidence, resume_text, today)
+    if state == "running" and met is not False:
+        return False, f"Degree not completed yet ({shown}). {evidence or ''}".strip()
+    if state == "lapsed" and (met is not False or STILL_STUDYING.search(evidence or "")):
+        return None, (f"The CV says this degree was not finished yet ({shown}), and that date has passed. "
+                      f"The CV may be older than the degree: ask the candidate whether it was completed. {evidence or ''}").strip()
     finished = _degree_finished(degree_end, resume_text, today)
     if finished is False and met is True:
         return None, f"The AI accepted a degree, but the date it gave ({degree_end}) is after today. Check the resume manually. {evidence}"
@@ -662,6 +670,38 @@ def _check_degree_end(met, evidence, degree_end: str | None, resume_text: str, t
             return None, f"Graduation year not stated on the CV. Check manually. {evidence}"
         return None, f"Could not confirm the degree is completed (end date: {degree_end}). Check the resume. {evidence}"
     return met, evidence
+
+
+STILL_STUDYING = re.compile(r"\b(present|current(ly)?|expected|pursuing|in\s+progress|ongoing|till\s+date|to\s+date)\b",
+                            re.IGNORECASE)
+NOW_WORDS = re.compile(r"\b(present|current(ly)?|till\s+date|to\s+date)\b", re.IGNORECASE)
+
+
+def _unfinished_state(degree_end: str | None, evidence: str | None, resume_text: str, today: datetime.date):
+    """("running", shown) when the CV shows the degree is not finished today (Expected with a date still ahead,
+    In progress, Present, or a future end date); ("lapsed", shown) when the CV said Expected but that date has
+    passed, so the CV may be older than the degree; (None, None) otherwise. The CV's own degree line comes first;
+    the date the AI copied is used only when its year is on the CV (an AI "Present" may come from a job)."""
+    line = _degree_line(evidence, resume_text)
+    word = STILL_STUDYING.search(line or "")
+    if word:
+        shown = line.strip()
+        year, month = (None, None) if NOW_WORDS.fullmatch(word.group()) else _year_month(line[word.end():])
+    else:
+        year, month = _year_month(line or "")
+        if year and (year > today.year or (month and (year, month) > (today.year, today.month))):
+            return "running", line.strip()
+        text = degree_end or ""
+        if not STILL_STUDYING.search(text):
+            return None, None
+        year, month = _year_month(text)
+        if year is None or str(year) not in resume_text:
+            return None, None
+        shown = text
+    if year is None:
+        return "running", shown
+    passed = year < today.year if month is None else (year, month) < (today.year, today.month)
+    return ("lapsed" if passed else "running"), shown
 
 
 def _degree_line(evidence: str | None, resume_text: str) -> str | None:
@@ -735,6 +775,79 @@ def _quoted_degree_meets(requirement: str, evidence: str | None, degree_end: str
         year, month = _year_month(evidence)
         finished = None if year is None else ((year, month or 12) <= (today.year, today.month) if year == today.year else year < today.year)
     return finished is True
+
+
+# A Master's-level degree on a CV line. Mixed-case look-alikes are not degrees: "Ms." (a title), "MS Office",
+# "Scrum Master", "Master data", "LLM" (a language model), so MA/ME/MS/M.Ed only count in capitals.
+HIGHER_DEGREE = re.compile(
+    r"(?i:\bmaster['’]?s\b|\bmasters?\s+(?:of|in|degree)\b"
+    r"|\b(?:e?mba|msc|m\.\s?sc|mcs|mphil|m\.\s?phil|ph\.?\s?d|doctorate|mpa|ll\.m|m\.?\s?tech)\b"
+    r"|(?<![@.\w])m\.?\s?com\b)"
+    r"|\bM\.?(?:A|E|S|Ed)\b\.?(?!\s*(?i:office|excel|word|sql|access|teams|powerpoint|project|dynamics|outlook|visio))"
+)
+EDUCATION_HEADING = re.compile(r"^\W*(education|academics?|academic\s+(background|qualifications?)|qualifications?|educational\s+background)\W*$", re.IGNORECASE)
+OTHER_HEADING = re.compile(r"^\W*(experience|work|employment|professional|skills?|certifications?|projects?|languages?|references?|"
+                           r"summary|profile|objective|interests|hobbies|achievements|awards|courses|trainings?|internships?|contact)\b.{0,30}$",
+                           re.IGNORECASE)
+INSTITUTION = re.compile(r"\b(university|universiti|college|institute|school|academy|campus)\b", re.IGNORECASE)
+# words that name the level or say "any field", not the field itself
+NOT_A_FIELD = GENERIC_FIELD_WORDS | {
+    "minimum", "least", "required", "require", "preferred", "must", "have", "having", "completed", "recognized",
+    "recognised", "university", "institution", "discipline", "disciplines", "subject", "subjects", "area", "areas",
+    "stream", "background", "graduate", "graduation", "level", "holder", "four", "year", "similar", "other", "such",
+}
+# degree abbreviations and the field they already name
+DEGREE_FIELDS = {r"\bm\.?\s?com\b": "commerce", r"\be?mba\b": "business administration", r"\bmcs\b": "computer science",
+                 r"\bm\.?\s?tech\b": "technology engineering", r"\bll\.m\b": "law"}
+
+
+def _higher_degree_meets(requirement: str, met, evidence, resume_text: str, today: datetime.date):
+    """A completed Master's (or higher) in the right field meets a Bachelor's requirement.
+
+    Many CVs list only the highest degree, and the model often marks the Bachelor's as missing even though the
+    prompt says a higher degree counts. This looks for the degree in the CV itself, so it works even when the
+    model did not quote it. It only ever upgrades: missing -> met, or missing -> check manually when the CV gives
+    no year. A met requirement is never touched, and a degree still in progress changes nothing.
+    """
+    if met is True or not (BACHELOR_LEVEL.search(requirement) or "16 years" in requirement.lower()):
+        return met, evidence
+    field = {w for w in re.findall(r"[a-z]{4,}", requirement.lower()) if w not in NOT_A_FIELD}
+    done, undated = None, None
+    for line in _higher_degree_lines(resume_text):
+        text = line.lower() + "".join(f" {name}" for pattern, name in DEGREE_FIELDS.items() if re.search(pattern, line, re.IGNORECASE))
+        # same field: any requirement word appears (by its first 6 letters, so Finance matches Financial)
+        if field and not any(w[:6] in text for w in field):
+            continue
+        if UNFINISHED_PATTERN.search(line) or re.search(r"\b(present|current|till date|to date)\b", line, re.IGNORECASE):
+            continue
+        year, month = _year_month(line)
+        if year is None:
+            undated = undated or line
+        elif (year, month or 12) <= (today.year, today.month) if year == today.year else year < today.year:
+            done = done or line
+    if done:
+        return True, f"{done} (a completed Master's-level degree covers the Bachelor's requirement)"
+    if undated:
+        return None, f"Graduation year not stated on the CV. Check manually. {undated} (a Master's-level degree covers the Bachelor's requirement once completed)"
+    return met, evidence
+
+
+def _higher_degree_lines(resume_text: str) -> list[str]:
+    """CV lines that name a Master's-level degree: in the education section, or with a year or an institution."""
+    lines, in_education = [], False
+    for raw in resume_text.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if len(line) <= 40 and EDUCATION_HEADING.match(line):
+            in_education = True
+            continue
+        if len(line) <= 40 and OTHER_HEADING.match(line) and not HIGHER_DEGREE.search(line):
+            in_education = False
+            continue
+        if HIGHER_DEGREE.search(line) and (in_education or re.search(r"\b(19|20)\d\d\b", line) or INSTITUTION.search(line)):
+            lines.append(line)
+    return lines
 
 def _compact(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "", unicodedata.normalize("NFKC", text).lower())

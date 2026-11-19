@@ -186,6 +186,121 @@ def test_education_years_must_have_is_kept():
     assert jd["deal_breakers"] == ["Bachelor's degree (16 years of education)"]
 
 
+# A CV that lists only a Master's, against "minimum Bachelor's" (the model often marks these missing)
+ACC_REQ = "Bachelor's degree in Accounting, Finance or Commerce"
+ANY_REQ = "Bachelor's degree in any discipline"
+MISSING = {"met": False, "evidence": "Not mentioned in resume", "degree_end": None}
+
+
+def masters_cv(education_line):
+    return f"Ali Raza\nEXPERIENCE\nAccountant, Engro Foods - Jan 2020 to Present\nEDUCATION\n{education_line}\nSKILLS\nExcel, SAP"
+
+
+def test_completed_masters_meets_bachelors_requirement():
+    for line in ("MBA (Finance), Institute of Business Administration, Karachi - 2017 to 2019",
+                 "M.Com (Accounting), University of the Punjab - 2016 to 2018",
+                 "MCom Accounting 2018",
+                 "Master's in Finance, University of Karachi, 2019"):
+        r = check(ACC_REQ, {"requirement": ACC_REQ, **MISSING}, masters_cv(line))
+        assert r["met"] is True, line
+        assert line in r["evidence"]
+
+
+def test_masters_in_other_field_does_not_meet_a_named_field():
+    r = check(ACC_REQ, {"requirement": ACC_REQ, **MISSING}, masters_cv("MS Computer Science, FAST NUCES Lahore - 2017 to 2019"))
+    assert r["met"] is False
+
+
+def test_masters_meets_any_discipline():
+    for line in ("MS Computer Science, FAST NUCES Lahore - 2017 to 2019", "MA English, University of Karachi - 2015 to 2017",
+                 "M.A. Economics, 2014"):
+        r = check(ANY_REQ, {"requirement": ANY_REQ, **MISSING}, masters_cv(line))
+        assert r["met"] is True, line
+    req = "Bachelor's degree (16 years of education)"
+    assert check(req, {"requirement": req, **MISSING}, masters_cv("MSc Physics, GC University - 2012"))["met"] is True
+
+
+def test_masters_in_progress_stays_missing():
+    for line in ("MBA (Finance), LUMS - 2024 to 2027 (in progress)", "MBA Finance, IBA Karachi - 2025 to Present",
+                 "MBA Finance, IBA Karachi - Expected 2027", f"MBA Finance, IBA - {TODAY.year + 1}"):
+        r = check(ACC_REQ, {"requirement": ACC_REQ, **MISSING}, masters_cv(line))
+        assert r["met"] is False, line
+
+
+def test_masters_without_year_is_checked_manually():
+    r = check(ACC_REQ, {"requirement": ACC_REQ, **MISSING}, masters_cv("MBA (Finance), Institute of Business Administration, Karachi"))
+    assert r["met"] is None
+    assert r["evidence"].startswith("Graduation year not stated")
+
+
+def test_masters_look_alikes_are_not_degrees():
+    for cv in ("Ms. Sana Tariq\nEDUCATION\nIntermediate (FSc), 2015\nSKILLS\nMS Office, MS Excel 2019",
+               "Ahmed\nEXPERIENCE\nScrum Master, Systems Ltd, 2019 to 2023\nEDUCATION\nFSc 2014",
+               "Ahmed\nSKILLS\nLLM fine-tuning, RAG, 2024\nEDUCATION\nDAE Electrical, 2016",
+               "Ahmed\nEDUCATION\nMasterclass in Excel, Udemy 2020"):
+        r = check(ANY_REQ, {"requirement": ANY_REQ, **MISSING}, cv)
+        assert r["met"] is False, cv
+
+
+def test_higher_degree_rule_never_downgrades_or_touches_masters_requirements():
+    met = {"requirement": ACC_REQ, "met": True, "evidence": "B.Com (Accounting), 2015", "degree_end": "2015"}
+    assert check(ACC_REQ, met, "Ali\nEDUCATION\nB.Com (Accounting), 2015")["met"] is True
+    req = "Master's degree in Finance"
+    r = check(req, {"requirement": req, **MISSING}, masters_cv("MS Computer Science, FAST - 2019"))
+    assert r["met"] is False
+
+
+# A degree the CV marks as not finished: Expected, In progress, Present, or an end date still ahead
+EXPECTED_LINE = "BS Computer Science, NED University, Karachi (Expected 2027)"
+EXPECTED_CV = f"Abdullah\nEDUCATION\n{EXPECTED_LINE}\nSKILLS\nReact, Node.js"
+LATER = datetime.date(2028, 3, 1)
+
+
+def check_on(day, requirement, item, resume):
+    return llm._match_must_haves([requirement], [requirement], [item], resume, day)[0]
+
+
+def test_expected_degree_is_missing_even_when_the_ai_accepts_it():
+    item = {"requirement": CS_REQ, "met": True, "degree_end": "Expected 2027", "evidence": EXPECTED_LINE}
+    r = check(CS_REQ, item, EXPECTED_CV)
+    assert r["met"] is False and r["evidence"].startswith("Degree not completed yet")
+    assert check_on(datetime.date(2027, 6, 1), CS_REQ, item, EXPECTED_CV)["met"] is False  # still the expected year
+
+
+def test_expected_date_that_has_passed_is_checked_manually():
+    item = {"requirement": CS_REQ, "degree_end": "Expected 2027", "evidence": EXPECTED_LINE}
+    for met in (True, False, None):  # whatever the AI said, the CV may simply be older than the degree
+        r = check_on(LATER, CS_REQ, {**item, "met": met}, EXPECTED_CV)
+        assert r["met"] is None, met
+        assert "that date has passed" in r["evidence"] and "ask the candidate" in r["evidence"]
+    line = "BS Computer Science, FAST, Expected June 2026"
+    item = {"requirement": CS_REQ, "met": True, "degree_end": "Expected June 2026", "evidence": line}
+    assert check(CS_REQ, item, f"Ali\nEDUCATION\n{line}\n")["met"] is None  # June 2026 is before TODAY (Nov 2026)
+
+
+def test_degree_marked_present_or_expected_without_a_year_is_missing():
+    for line, end in (("BS Computer Science, FAST, 2023 - Present", "Present"),
+                      ("BS Computer Science, FAST (final year, expected)", "Expected"),
+                      ("BS Computer Science, FAST, currently in 7th semester", None)):
+        item = {"requirement": CS_REQ, "met": True, "degree_end": end, "evidence": line}
+        assert check(CS_REQ, item, f"Ali\nEDUCATION\n{line}\n")["met"] is False, line
+
+
+def test_future_end_date_is_missing_until_it_has_passed():
+    line = "BS Computer Science, FAST, 2023 - 2027"
+    item = {"requirement": CS_REQ, "met": True, "degree_end": "2027", "evidence": line}
+    resume = f"Ali\nEDUCATION\n{line}\n"
+    assert check(CS_REQ, item, resume)["met"] is False
+    assert check_on(LATER, CS_REQ, item, resume)["met"] is True  # no "Expected": a plain end date
+
+
+def test_completed_degree_is_not_touched_by_the_expected_rule():
+    line = "BS Computer Science, FAST, 2018 - 2022"
+    item = {"requirement": CS_REQ, "met": True, "degree_end": "2022", "evidence": line}
+    resume = f"Ali\nEXPERIENCE\nDeveloper, Systems Ltd, 2022 - Present\nEDUCATION\n{line}\n"
+    assert check(CS_REQ, item, resume)["met"] is True
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
