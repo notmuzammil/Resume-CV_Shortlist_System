@@ -221,7 +221,7 @@ export default function App() {
       hint: running
         ? `Screening ${progress.done} of ${progress.total}…`
         : results.length
-          ? "Click a candidate to see the evidence behind the score."
+          ? "Click a candidate for the evidence, or open their resume."
           : "",
       actions: (
         <>
@@ -355,7 +355,7 @@ export default function App() {
 
           {tab === "shortlist" &&
             (results.length || running ? (
-              <Results results={results} running={running} progress={progress} timing={timing} />
+              <Results results={results} files={resumes} running={running} progress={progress} timing={timing} />
             ) : (
               <Empty
                 title="No shortlist yet"

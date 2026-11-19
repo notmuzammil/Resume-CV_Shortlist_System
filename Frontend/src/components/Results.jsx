@@ -1,13 +1,20 @@
 import { Fragment, useMemo, useState } from "react";
 import { CATEGORIES, CRITERIA, categoryClass, sortResults } from "../categories.js";
+import ResumeViewer, { DocIcon, evidenceRanges } from "./ResumeViewer.jsx";
 
 const needsLook = (r) => r.status === "ok" && (r.unverified_deal_breakers?.length > 0 || !!r.overqualified);
 
 const FILTER_LABEL = { All: "All candidates", Look: "Needs a look", Error: "Could not process" };
 
-export default function Results({ results, running, progress, timing }) {
+export default function Results({ results, files = [], running, progress, timing }) {
   const [filter, setFilter] = useState("All");
   const [expanded, setExpanded] = useState(null);
+  // the resume panel: which candidate (by id) and, when opened from a must-have, which one to jump to
+  const [viewing, setViewing] = useState(null);
+
+  // the uploaded file behind a result; null once the upload list has changed
+  const fileFor = (r) => (files[r.id]?.name === r.file_name ? files[r.id] : null);
+  const viewable = (r) => !!r.resume_text || !!fileFor(r);
 
   const sorted = useMemo(() => sortResults(results), [results]);
 
@@ -29,6 +36,11 @@ export default function Results({ results, running, progress, timing }) {
   const visible = sorted.filter((r) =>
     filter === "All" ? true : filter === "Error" ? r.status !== "ok" : filter === "Look" ? needsLook(r) : r.category === filter
   );
+
+  // the panel steps through the candidates in the order the table shows them
+  const viewList = visible.filter(viewable).map((r) => ({ result: r, file: fileFor(r) }));
+  const viewIndex = viewing ? viewList.findIndex((e) => e.result.id === viewing.id) : -1;
+  const view = (r, quote = null) => setViewing({ id: r.id, quote });
 
   const toggle = (name) => setFilter((f) => (f === name ? "All" : name));
   const percent = progress.total ? Math.round((progress.done / progress.total) * 100) : 0;
@@ -155,6 +167,20 @@ export default function Results({ results, running, progress, timing }) {
                         )}
                       </td>
                       <td className="col-open">
+                        {viewable(r) && (
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            aria-label={`View resume of ${name}`}
+                            title="View resume"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              view(r);
+                            }}
+                          >
+                            <DocIcon />
+                          </button>
+                        )}
                         {ok && (
                           <button
                             type="button"
@@ -176,7 +202,7 @@ export default function Results({ results, running, progress, timing }) {
                     {isOpen && ok && (
                       <tr className="details-row">
                         <td colSpan={6}>
-                          <Details r={r} />
+                          <Details r={r} onView={(quote) => view(r, quote)} canView={viewable(r)} />
                         </td>
                       </tr>
                     )}
@@ -201,6 +227,16 @@ export default function Results({ results, running, progress, timing }) {
           </table>
         </div>
       </section>
+
+      {viewIndex >= 0 && (
+        <ResumeViewer
+          entries={viewList}
+          index={viewIndex}
+          quote={viewing.quote}
+          onIndex={(i) => setViewing({ id: viewList[i].result.id, quote: null })}
+          onClose={() => setViewing(null)}
+        />
+      )}
     </div>
   );
 }
@@ -238,10 +274,18 @@ function ScoreRing({ score, category }) {
   );
 }
 
-function Details({ r }) {
+function Details({ r, onView, canView }) {
+  const quoted = useMemo(() => new Set(evidenceRanges(r).items.map((e) => e.requirement)), [r]);
   return (
     <div className="details">
-      <p className="summary-text">{r.summary}</p>
+      <div className="details-top">
+        <p className="summary-text">{r.summary}</p>
+        {canView && (
+          <button type="button" className="btn secondary small-btn" onClick={() => onView(null)}>
+            <DocIcon /> View resume
+          </button>
+        )}
+      </div>
 
       <div className="contact">
         {r.email && <span>{r.email}</span>}
@@ -265,7 +309,16 @@ function Details({ r }) {
                       {m.requirement}
                       {m.deal_breaker && <span className="tag-deal-breaker">Deal-breaker</span>}
                     </div>
-                    {m.evidence && <div className="evidence">{m.evidence}</div>}
+                    {m.evidence && (
+                      <div className="evidence">
+                        {m.evidence}
+                        {quoted.has(m.requirement) && (
+                          <button type="button" className="link-btn show-in-cv" onClick={() => onView(m.requirement)}>
+                            Show in CV
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </li>
               ))}
