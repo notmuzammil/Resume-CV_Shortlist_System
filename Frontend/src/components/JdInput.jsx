@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { DocIcon } from "./ResumeViewer.jsx";
 
 const JD_ACCEPT = ".pdf,.docx,.txt";
 
@@ -11,7 +12,7 @@ export default function JdInput({ mode, onModeChange, file, onFileChange, text, 
       <div className="card-header">
         <div className="card-title">
           <span className="card-icon" aria-hidden="true">
-            <DocIcon />
+            <DocIcon size={16} />
           </span>
           <h3>Job description</h3>
         </div>
@@ -120,15 +121,6 @@ export function UploadIcon() {
     <svg className="drop-icon" aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none">
       <path d="M12 15V4m0 0L7.5 8.5M12 4l4.5 4.5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
       <path d="M4 14v3.5A2.5 2.5 0 0 0 6.5 20h11a2.5 2.5 0 0 0 2.5-2.5V14" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-function DocIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
-      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" />
-      <path d="M14 3v5h5M9 13h6M9 17h4" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
     </svg>
   );
 }

@@ -253,9 +253,9 @@ function Arrow({ dir }) {
   );
 }
 
-export function DocIcon() {
+export function DocIcon({ size = 15 }) {
   return (
-    <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none">
+    <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none">
       <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
       <path d="M14 3v5h5M9 13h6M9 17h4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
     </svg>

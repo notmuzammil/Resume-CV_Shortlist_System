@@ -1870,15 +1870,6 @@ table.results {
   min-height: 32px;
 }
 
-.viewer-links {
-  display: flex;
-  gap: 16px;
-}
-
-.viewer-links .link-btn {
-  text-decoration: none;
-}
-
 .viewer-body {
   position: relative;
   flex: 1;

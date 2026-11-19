@@ -104,7 +104,7 @@ def _load_providers() -> tuple[dict[str, Provider], list[dict], dict[str, str]]:
                 reason = "API key not set in Backend/.env" if base_url else (
                     f"Set {name}_{t.upper()}_URL in Backend/.env" if t == "colab" else
                     f"Set {name}_{t.upper()}_HOST in Backend/.env" if t else f"Set {name}_BASE_URL in Backend/.env")
-                unavailable.append({"id": provider_id, "name": name, "label": label, "kind": t or "api", "reason": reason})
+                unavailable.append({"id": provider_id, "label": label, "kind": t or "api", "reason": reason})
                 continue
             if t == target:
                 aliases[base_id] = provider_id
@@ -128,7 +128,6 @@ def _load_providers() -> tuple[dict[str, Provider], list[dict], dict[str, str]]:
 
 
 PROVIDERS, UNAVAILABLE_PROVIDERS, PROVIDER_ALIASES = _load_providers()
-SKIPPED_PROVIDERS = [p["label"] for p in UNAVAILABLE_PROVIDERS]
 
 
 def provider_id(value: str) -> str:

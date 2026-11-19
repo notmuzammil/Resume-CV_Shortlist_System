@@ -29,9 +29,6 @@ for p in config.UNAVAILABLE_PROVIDERS:
 if not config.llm_configured():
     logger.error("No AI provider is configured: set LLM_PROVIDERS and each provider's settings in Backend/.env")
 
-# While the model works, /api/screen sends {"type":"ping"} this often, so proxies such as the
-# Cloudflare tunnel do not close a connection that has been quiet for too long.
-PING_SECONDS = config.PING_SECONDS
 LLM_NOT_CONFIGURED = "No AI model is configured. Set LLM_PROVIDERS and the provider settings in Backend/.env and restart the server."
 
 app = FastAPI(title="Resume Shortlisting API")
@@ -196,7 +193,7 @@ async def screen(
             jd_task = asyncio.create_task(analyze_jd(jd, chosen_provider, chosen_model))
             try:
                 while not jd_task.done():
-                    await asyncio.wait({jd_task}, timeout=PING_SECONDS)
+                    await asyncio.wait({jd_task}, timeout=config.PING_SECONDS)
                     if not jd_task.done():
                         yield _event("ping")
                 analysis = jd_task.result()
@@ -215,7 +212,7 @@ async def screen(
         try:
             pending = set(tasks)
             while pending:
-                done, pending = await asyncio.wait(pending, timeout=PING_SECONDS, return_when=asyncio.FIRST_COMPLETED)
+                done, pending = await asyncio.wait(pending, timeout=config.PING_SECONDS, return_when=asyncio.FIRST_COMPLETED)
                 if not done:
                     yield _event("ping")
                 for task in done:
