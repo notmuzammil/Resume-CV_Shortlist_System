@@ -16,17 +16,8 @@ export function categoryClass(name) {
   return CATEGORIES.find((c) => c.name === name)?.className || "cat-error";
 }
 
-export function categoryRank(result) {
-  if (result.status !== "ok") return CATEGORIES.length;
-  return CATEGORIES.findIndex((c) => c.name === result.category);
-}
-
-// the shortlist order: category, then candidates at the role's level before overqualified ones, then score
+// the shortlist order: score only, highest first (equal scores keep their upload order; failed screenings last)
 export function sortResults(results) {
-  return [...results].sort(
-    (a, b) =>
-      categoryRank(a) - categoryRank(b) ||
-      Number(!!a.overqualified) - Number(!!b.overqualified) ||
-      (b.score ?? -1) - (a.score ?? -1)
-  );
+  const score = (r) => (r.status === "ok" ? r.score ?? -1 : -1);
+  return [...results].sort((a, b) => score(b) - score(a));
 }
