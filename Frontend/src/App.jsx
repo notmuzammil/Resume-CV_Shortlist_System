@@ -32,6 +32,8 @@ export default function App() {
   const [analyzing, setAnalyzing] = useState(false);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState("");
+  // requirements as they were when "Edit requirements" was pressed; the shortlist stays until a new run
+  const [editing, setEditing] = useState(null);
   const tabRefs = useRef({});
 
   const loadHealth = useCallback(async () => {
@@ -54,13 +56,15 @@ export default function App() {
   useEffect(() => {
     setJdAnalysis(null);
     setResults([]);
+    setEditing(null);
     setTab("setup");
   }, [jdMode, jdFile, jdText]);
 
   const maxResumes = health?.max_resumes || 20;
   const hasJd = jdMode === "file" ? !!jdFile : jdText.trim().length >= 50;
   const busy = analyzing || running;
-  const reviewing = !!jdAnalysis && !results.length && !running;
+  const reviewing = !!jdAnalysis && !running && (!results.length || !!editing);
+  const changed = !!editing && JSON.stringify(editing) !== JSON.stringify(jdAnalysis);
   const done = {
     setup: !!jdAnalysis,
     requirements: results.length > 0 || running,
@@ -86,6 +90,7 @@ export default function App() {
   async function handleScreen() {
     setError("");
     setResults([]);
+    setEditing(null);
     setProgress({ done: 0, total: resumes.length });
     setTiming({ started: Date.now(), seconds: null });
     setRunning(true);
@@ -155,10 +160,16 @@ export default function App() {
     }
   }
 
+  // the current shortlist stays visible until the user screens again (or cancels the edit)
   function editRequirements() {
-    setResults([]);
-    setTiming(null);
+    if (!editing) setEditing(jdAnalysis);
     setTab("requirements");
+  }
+
+  function cancelEdit() {
+    setJdAnalysis(editing);
+    setEditing(null);
+    setTab("shortlist");
   }
 
   // arrow keys move between tabs (WAI-ARIA tabs pattern)
@@ -203,13 +214,28 @@ export default function App() {
           ? ""
           : !reviewing
             ? "These requirements were used for the current shortlist."
-            : resumes.length
-              ? `Check what the AI read, then screen the ${resumeWord}.`
-              : "Check what the AI read. Add resumes in Job and resumes to screen them.",
+            : editing
+              ? "Change the requirements, then screen again. The current shortlist stays until then."
+              : resumes.length
+                ? `Check what the AI read, then screen the ${resumeWord}.`
+                : "Check what the AI read. Add resumes in Job and resumes to screen them.",
       actions: reviewing ? (
-        <button type="button" className="btn accent" onClick={handleScreen} disabled={!llm || !resumes.length || busy}>
-          Shortlist {resumeWord}
-        </button>
+        <>
+          {editing && (
+            <button type="button" className="btn secondary" onClick={cancelEdit}>
+              Cancel
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn accent"
+            onClick={handleScreen}
+            disabled={!llm || !resumes.length || busy || (editing && !changed)}
+            title={editing && !changed ? "Change a requirement first" : undefined}
+          >
+            {editing ? "Screen again" : `Shortlist ${resumeWord}`}
+          </button>
+        </>
       ) : jdAnalysis && !analyzing ? (
         <button type="button" className="btn secondary" onClick={editRequirements} disabled={running}>
           Edit requirements
@@ -220,13 +246,15 @@ export default function App() {
       title: "Shortlist",
       hint: running
         ? `Screening ${progress.done} of ${progress.total}…`
-        : results.length
-          ? "Click a candidate for the evidence, or open their resume."
-          : "",
+        : changed
+          ? "You changed the requirements. This shortlist is from the old ones until you screen again."
+          : results.length
+            ? "Click a candidate for the evidence, or open their resume."
+            : "",
       actions: (
         <>
           {retryable.length > 0 && (
-            <button type="button" className="btn secondary" onClick={handleRetry} disabled={running}>
+            <button type="button" className="btn secondary" onClick={handleRetry} disabled={running || changed}>
               Retry {retryable.length} failed
             </button>
           )}

@@ -1968,3 +1968,80 @@ table.results {
     width: 26px;
   }
 }
+
+/* ---------- score of a candidate missing a deal-breaker ---------- */
+
+.score-blocked {
+  cursor: help;
+}
+
+.score-blocked strong {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.score-blocked .ring .ring-fill {
+  stroke: var(--line-strong);
+}
+
+/* ---------- labelled resume button in the table ---------- */
+
+.results .col-open {
+  width: 112px;
+}
+
+.results .col-open > * + * {
+  margin-left: 4px;
+}
+
+.cv-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 10px 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--navy);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  vertical-align: middle;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.cv-btn:hover {
+  border-color: var(--navy);
+  background: var(--soft);
+}
+
+.results .col-open .icon-btn {
+  vertical-align: middle;
+}
+
+@media (max-width: 600px) {
+  /* CV button above the details arrow, so the table still fits a phone */
+  .results .col-open {
+    width: 44px;
+    padding-right: 8px;
+  }
+  .results tbody .col-open > * {
+    display: flex;
+    margin: 0 0 0 auto;
+  }
+  .results .col-open > * + * {
+    margin-top: 2px;
+  }
+  .cand-name,
+  .cand-sub {
+    overflow-wrap: anywhere;
+  }
+  .cv-btn {
+    padding: 0 6px;
+  }
+  .cv-btn-label {
+    display: none;
+  }
+}

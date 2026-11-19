@@ -151,7 +151,7 @@ export default function Results({ results, files = [], running, progress, timing
                           </div>
                         </div>
                       </td>
-                      <td className="col-score">{ok ? <ScoreRing score={r.score} category={r.category} /> : "—"}</td>
+                      <td className="col-score">{ok ? <ScoreRing r={r} /> : "—"}</td>
                       <td>
                         <span className={`badge ${ok ? categoryClass(r.category) : "cat-error"}`}>{ok ? r.category : "Error"}</span>
                         <Flags r={r} warnings={warnings} />
@@ -170,7 +170,7 @@ export default function Results({ results, files = [], running, progress, timing
                         {viewable(r) && (
                           <button
                             type="button"
-                            className="icon-btn"
+                            className="cv-btn"
                             aria-label={`View resume of ${name}`}
                             title="View resume"
                             onClick={(e) => {
@@ -179,6 +179,7 @@ export default function Results({ results, files = [], running, progress, timing
                             }}
                           >
                             <DocIcon />
+                            <span className="cv-btn-label">CV</span>
                           </button>
                         )}
                         {ok && (
@@ -259,16 +260,22 @@ function Flags({ r, warnings }) {
   );
 }
 
-function ScoreRing({ score, category }) {
-  const r = 13;
-  const length = 2 * Math.PI * r;
+// A candidate missing a deal-breaker is Not Suitable whatever the score, so that score is greyed out
+// (it only rates the rest of the CV) and the reason is given on hover and to screen readers.
+function ScoreRing({ r }) {
+  const { score, category } = r;
+  const blocked = r.failed_deal_breakers?.length > 0;
+  const radius = 13;
+  const length = 2 * Math.PI * radius;
+  const why = blocked ? `Not Suitable: missing deal-breaker (${r.failed_deal_breakers.join(", ")}). The ${score}% only rates the rest of the CV.` : undefined;
   return (
-    <div className="score">
+    <div className={`score${blocked ? " score-blocked" : ""}`} title={why}>
       <svg aria-hidden="true" width="34" height="34" viewBox="0 0 34 34" className={`ring ring-${categoryClass(category)}`}>
-        <circle cx="17" cy="17" r={r} className="ring-track" />
-        <circle cx="17" cy="17" r={r} className="ring-fill" strokeDasharray={`${(score / 100) * length} ${length}`} transform="rotate(-90 17 17)" />
+        <circle cx="17" cy="17" r={radius} className="ring-track" />
+        <circle cx="17" cy="17" r={radius} className="ring-fill" strokeDasharray={`${(score / 100) * length} ${length}`} transform="rotate(-90 17 17)" />
       </svg>
       <strong>{score}%</strong>
+      {blocked && <span className="sr-only">{why}</span>}
     </div>
   );
 }
