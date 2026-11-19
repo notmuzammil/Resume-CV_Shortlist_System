@@ -170,9 +170,6 @@ async def screen(
     semaphore = _semaphore(chosen_provider)
     async def run(item: dict, analysis: dict) -> dict:
         base = {"id": item["id"], "file_name": item["file_name"]}
-        if item["text"]:
-            # for the resume viewer: the text the AI read, and where it stopped reading a long resume
-            base.update(resume_text=item["text"], resume_chars_read=min(len(item["text"]), MAX_RESUME_CHARS))
         if item["error"]:
             return {**base, "status": "error", "error": item["error"]}
         try:
@@ -245,9 +242,7 @@ def _save_screening(jd: str, analysis: dict, results: list[dict], provider, mode
         folder = config.LOG_DIR / "screenings"
         folder.mkdir(parents=True, exist_ok=True)
         stamp = time.strftime("%Y-%m-%d_%H%M%S")
-        # the resume text stays out of the saved file, as before: it only has to reach the browser
-        order = sorted(({k: v for k, v in r.items() if k not in ("resume_text", "resume_chars_read")} for r in results),
-                       key=lambda r: (r["status"] != "ok", -(r.get("score") or 0)))
+        order = sorted(results, key=lambda r: (r["status"] != "ok", -(r.get("score") or 0)))
         record = {
             "saved": stamp, "request_id": request_id.get(), "retry": retry, "seconds": round(seconds, 1),
             "provider": provider.label, "model": model, "job_title": analysis.get("job_title"),

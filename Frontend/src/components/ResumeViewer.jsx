@@ -1,25 +1,17 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { categoryClass } from "../categories.js";
 
 const SAFE_LINK = /^(https?:|mailto:)/i;
 
 /**
- * Side panel that shows one candidate's resume next to the AI's verdict.
- *  - Original: the uploaded file itself (PDF in the browser's viewer, Word through docx-preview).
- *  - AI text: the text the AI actually read, with the quotes it used as evidence highlighted.
- *    Hidden text in a CV (white font, tiny print) shows up here even when the original looks clean.
- * The file never leaves the browser again: it is the same File the user picked for upload.
+ * Side panel that shows a candidate's resume exactly as it was uploaded: a PDF in the browser's
+ * own viewer, a Word file rendered as a document, a text file as it is. It is the same File the
+ * user picked, so nothing is stored on the server.
  */
-export default function ResumeViewer({ entries, index, onIndex, onClose, quote }) {
+export default function ResumeViewer({ entries, index, onIndex, onClose }) {
   const { result: r, file } = entries[index];
   const ok = r.status === "ok";
   const kind = fileKind(r.file_name);
-  const canOriginal = !!file && kind !== "txt";
-  const hasText = !!r.resume_text;
-
-  // the view the user picked; a candidate whose file cannot show it falls back to the other one
-  const [view, setView] = useState(quote ? "text" : "original");
-  const shown = !canOriginal ? "text" : !hasText ? "original" : view;
 
   const url = useObjectUrl(file);
   const panelRef = useRef(null);
@@ -36,10 +28,6 @@ export default function ResumeViewer({ entries, index, onIndex, onClose, quote }
       before?.focus?.();
     };
   }, []);
-
-  useEffect(() => {
-    if (quote) setView("text");
-  }, [quote]);
 
   function onKeyDown(e) {
     if (e.key === "Escape") {
@@ -110,50 +98,29 @@ export default function ResumeViewer({ entries, index, onIndex, onClose, quote }
             </div>
           </div>
 
-          <div className="viewer-tools">
-            {canOriginal && hasText ? (
-              <div className="segmented" role="group" aria-label="Resume view">
-                <button type="button" aria-pressed={shown === "original"} className={shown === "original" ? "active" : ""} onClick={() => setView("original")}>
-                  Original
-                </button>
-                <button type="button" aria-pressed={shown === "text"} className={shown === "text" ? "active" : ""} onClick={() => setView("text")}>
-                  Text the AI read
-                </button>
-              </div>
-            ) : (
-              <span className="muted small">{shown === "original" ? "Original file" : "Text the AI read"}</span>
-            )}
-            {url && (
-              <div className="viewer-links">
-                {kind === "pdf" && (
-                  <a className="link-btn" href={url} target="_blank" rel="noopener noreferrer">
-                    Open in new tab
-                  </a>
-                )}
-                <a className="link-btn" href={url} download={r.file_name}>
-                  Download
+          {url && (
+            <div className="viewer-tools">
+              {kind === "pdf" && (
+                <a className="link-btn" href={url} target="_blank" rel="noopener noreferrer">
+                  Open in new tab
                 </a>
-              </div>
-            )}
-          </div>
+              )}
+              <a className="link-btn" href={url} download={r.file_name}>
+                Download
+              </a>
+            </div>
+          )}
         </header>
 
         <div className="viewer-body">
-          {shown === "original" ? (
-            kind === "pdf" ? (
-              <iframe key={url} className="viewer-pdf" src={`${url}#view=FitH&navpanes=0`} title={`Resume of ${name}`} />
-            ) : (
-              <DocxView file={file} onFail={() => hasText && setView("text")} />
-            )
-          ) : hasText ? (
-            <TextView r={r} quote={quote} />
+          {!file ? (
+            <p className="viewer-empty">This file was removed from the upload list. Add it again to view it.</p>
+          ) : kind === "pdf" ? (
+            url && <iframe key={url} className="viewer-pdf" src={`${url}#view=FitH&navpanes=0`} title={`Resume of ${name}`} />
+          ) : kind === "docx" ? (
+            <DocxView file={file} />
           ) : (
-            <p className="viewer-empty">
-              {file ? "No text could be read from this file." : "The original file is no longer in the upload list."}
-            </p>
-          )}
-          {!file && hasText && shown === "text" && (
-            <p className="viewer-note">The original file was removed from the upload list, so only the text is shown.</p>
+            <TextFileView file={file} />
           )}
         </div>
       </aside>
@@ -161,73 +128,7 @@ export default function ResumeViewer({ entries, index, onIndex, onClose, quote }
   );
 }
 
-function TextView({ r, quote }) {
-  const text = r.resume_text;
-  const evidence = useMemo(() => evidenceRanges(r), [r]);
-  const scrollRef = useRef(null);
-  const markRefs = useRef({});
-  const [active, setActive] = useState(null);
-
-  const segments = useMemo(() => splitText(text, evidence.ranges, r.resume_chars_read), [text, evidence, r.resume_chars_read]);
-
-  function jump(key) {
-    setActive(key);
-    markRefs.current[key]?.scrollIntoView({ block: "center", behavior: "smooth" });
-  }
-
-  // opened from a must-have's "Show in CV": go straight to that quote
-  useLayoutEffect(() => {
-    scrollRef.current?.scrollTo(0, 0);
-    const item = quote && evidence.items.find((e) => e.requirement === quote);
-    if (item) {
-      setActive(item.key);
-      markRefs.current[item.key]?.scrollIntoView({ block: "center" });
-    } else setActive(null);
-  }, [r, quote, evidence]);
-
-  return (
-    <div className="viewer-text-wrap">
-      {evidence.items.length > 0 && (
-        <div className="evidence-bar">
-          <span className="muted small">Evidence</span>
-          {evidence.items.map((e) => (
-            <button
-              key={e.key}
-              type="button"
-              className={`evidence-chip ev-${e.tone}${active === e.key ? " active" : ""}`}
-              onClick={() => jump(e.key)}
-              title={e.evidence}
-            >
-              {e.tone === "met" ? "✓" : "?"} {e.requirement}
-            </button>
-          ))}
-        </div>
-      )}
-      <div ref={scrollRef} className="cv-text">
-        {segments.map((s, i) =>
-          s.cut ? (
-            <span key={i} className="cv-cut" role="note">
-              The AI stopped reading here. The rest was not scored.
-            </span>
-          ) : s.mark ? (
-            <mark
-              key={i}
-              ref={(el) => s.first && (markRefs.current[s.mark.key] = el)}
-              className={`ev-${s.mark.tone}${active === s.mark.key ? " active" : ""}`}
-              title={s.mark.requirement}
-            >
-              {s.text}
-            </mark>
-          ) : (
-            <Fragment key={i}>{s.text}</Fragment>
-          )
-        )}
-      </div>
-    </div>
-  );
-}
-
-function DocxView({ file, onFail }) {
+function DocxView({ file }) {
   const ref = useRef(null);
   const [state, setState] = useState("loading");
 
@@ -263,7 +164,6 @@ function DocxView({ file, onFail }) {
       .catch(() => {
         if (cancelled) return;
         setState("failed");
-        onFail();
       });
     return () => {
       cancelled = true;
@@ -283,80 +183,22 @@ function DocxView({ file, onFail }) {
   );
 }
 
-/** The quotes the AI gave as evidence, located in the resume text. */
-export function evidenceRanges(r) {
-  const text = r.resume_text || "";
-  if (!text) return { items: [], ranges: [] };
-  const index = compactIndex(text);
-  const items = [];
-  const ranges = [];
-  (r.must_haves || []).forEach((m, i) => {
-    if (m.met === false || !m.evidence) return;
-    const found = findQuote(index, m.evidence);
-    if (!found.length) return;
-    const item = { key: `m${i}`, requirement: m.requirement, evidence: m.evidence, tone: m.met ? "met" : "check" };
-    items.push(item);
-    found.forEach(([start, end]) => ranges.push({ start, end, mark: item }));
-  });
-  return { items, ranges };
-}
-
-// letters and digits only, with each one's position in the original text, so a quote
-// matches even when the PDF broke its line or spacing differently
-function compactIndex(text) {
-  let compact = "";
-  const pos = [];
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i].toLowerCase();
-    if (/[a-z0-9]/.test(c)) {
-      compact += c;
-      pos.push(i);
-    }
-  }
-  return { compact, pos };
-}
-
-const squash = (s) => s.normalize("NFKC").toLowerCase().replace(/[^a-z0-9]/g, "");
-
-function findQuote({ compact, pos }, evidence) {
-  const found = [];
-  const locate = (part) => {
-    const q = squash(part);
-    if (q.length < 6) return false;
-    const at = compact.indexOf(q);
-    if (at < 0) return false;
-    found.push([pos[at], pos[at + q.length - 1] + 1]);
-    return true;
-  };
-  // the same separators the backend uses to check quotes; a part that is not found is
-  // tried sentence by sentence (the backend may put a note such as "Check manually." first)
-  evidence.split(/["“”;|…]|\.\.\./).forEach((part) => {
-    if (!locate(part)) part.split(/(?<=[.:])\s+/).forEach(locate);
-  });
-  return found;
-}
-
-function splitText(text, ranges, readUpTo) {
-  const sorted = [...ranges].sort((a, b) => a.start - b.start);
-  const out = [];
-  const seen = new Set();
-  let at = 0;
-  const cut = readUpTo && readUpTo < text.length ? readUpTo : null;
-  const plain = (from, to) => {
-    if (cut != null && from < cut && to > cut) {
-      out.push({ text: text.slice(from, cut) }, { cut: true }, { text: text.slice(cut, to) });
-    } else if (to > from) out.push({ text: text.slice(from, to) });
-    if (cut != null && to === cut) out.push({ cut: true });
-  };
-  sorted.forEach(({ start, end, mark }) => {
-    if (start < at) return; // overlaps a quote already marked
-    plain(at, start);
-    out.push({ text: text.slice(start, end), mark, first: !seen.has(mark.key) });
-    seen.add(mark.key);
-    at = end;
-  });
-  plain(at, text.length);
-  return out;
+// a .txt resume, shown as the file holds it
+function TextFileView({ file }) {
+  const [text, setText] = useState(null);
+  useEffect(() => {
+    let cancelled = false;
+    setText(null);
+    file.text().then(
+      (t) => !cancelled && setText(t),
+      () => !cancelled && setText("")
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [file]);
+  if (text === null) return <p className="viewer-empty">Opening the file…</p>;
+  return <div className="cv-text">{text || "This file is empty."}</div>;
 }
 
 const MIME = {

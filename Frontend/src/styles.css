@@ -1744,12 +1744,6 @@ table.results {
   flex-shrink: 0;
 }
 
-.show-in-cv {
-  margin-left: 8px;
-  font-size: 11px;
-  white-space: nowrap;
-}
-
 .results .col-open {
   width: 76px;
   white-space: nowrap;
@@ -1871,7 +1865,7 @@ table.results {
 .viewer-tools {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 12px;
   min-height: 32px;
 }
@@ -1913,15 +1907,6 @@ table.results {
   text-align: center;
 }
 
-.viewer-note {
-  margin: 0;
-  padding: 8px 20px;
-  font-size: 12px;
-  color: var(--muted);
-  border-top: 1px solid var(--line);
-  background: var(--card);
-}
-
 .viewer-docx {
   flex: 1;
   min-height: 0;
@@ -1940,43 +1925,9 @@ table.results {
   box-shadow: 0 1px 3px rgba(18, 35, 80, 0.12);
 }
 
-.viewer-text-wrap {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.evidence-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  padding: 10px 20px;
-  border-bottom: 1px solid var(--line);
-  background: var(--card);
-}
-
-.evidence-chip {
-  max-width: 100%;
-  padding: 2px 10px;
-  border-radius: 999px;
-  border: 1px solid transparent;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.evidence-chip.ev-met { background: var(--high-soft); color: var(--high); }
-.evidence-chip.ev-check { background: var(--moderate-soft); color: var(--moderate); }
-.evidence-chip.active { border-color: currentColor; }
-
 .cv-text {
   flex: 1;
+  font-family: inherit;
   min-height: 0;
   overflow: auto;
   margin: 16px 20px 20px;
@@ -1988,28 +1939,6 @@ table.results {
   line-height: 1.65;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-
-.cv-text mark {
-  padding: 1px 2px;
-  border-radius: 3px;
-  color: inherit;
-  scroll-margin: 80px;
-}
-
-.cv-text mark.ev-met { background: #dff0c2; }
-.cv-text mark.ev-check { background: #fbe3b8; }
-.cv-text mark.active { box-shadow: 0 0 0 2px var(--navy); }
-
-.cv-cut {
-  display: block;
-  margin: 16px 0;
-  padding: 6px 10px;
-  border-top: 2px dashed var(--line-strong);
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--muted);
-  white-space: normal;
 }
 
 @media (max-width: 600px) {
@@ -2028,9 +1957,6 @@ table.results {
   .cv-text {
     margin: 8px;
     padding: 16px;
-  }
-  .evidence-bar {
-    padding: 8px 12px;
   }
   .details-top {
     flex-direction: column;
