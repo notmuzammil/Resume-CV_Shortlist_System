@@ -96,6 +96,10 @@ def _load_providers() -> tuple[dict[str, Provider], list[dict], dict[str, str]]:
         else:
             choices = [("", get("BASE_URL") or _host_url(get("HOST")))]
         for t, base_url in choices:
+            def tuned(key: str, default: str) -> str:
+                # a target can have its own value ({NAME}_LOCAL_CONCURRENCY), e.g. a bigger GPU than Colab's
+                return (get(f"{t.upper()}_{key}") if t else "") or get(key, default)
+
             if "xxxx" in base_url:  # still the .env.example placeholder
                 base_url = ""
             provider_id = f"{base_id}-{t}" if t else base_id
@@ -116,9 +120,9 @@ def _load_providers() -> tuple[dict[str, Provider], list[dict], dict[str, str]]:
                 models=tuple(m.strip() for m in get("MODELS", get("MODEL")).split(",") if m.strip()),
                 fallback_model=get("FALLBACK_MODEL"),
                 reasoning_effort=get("REASONING_EFFORT", LLM_REASONING_EFFORT),
-                timeout=int(get("TIMEOUT", str(LLM_TIMEOUT))),
-                concurrency=int(get("CONCURRENCY", str(LLM_CONCURRENCY))),
-                context_length=int(get("CONTEXT_LENGTH", "0")),
+                timeout=int(tuned("TIMEOUT", str(LLM_TIMEOUT))),
+                concurrency=int(tuned("CONCURRENCY", str(LLM_CONCURRENCY))),
+                context_length=int(tuned("CONTEXT_LENGTH", "0")),
                 json_mode=_truthy(get("JSON_MODE", "false")),
                 # a Colab worker is always behind a Cloudflare tunnel, so it streams unless told otherwise
                 stream=_truthy(get("STREAM", "true" if t == "colab" else "false")),
